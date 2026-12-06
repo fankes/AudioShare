@@ -27,6 +27,7 @@ APP_DIR="$ROOT_DIR/dist/AudioShare.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/AudioShare" "$APP_DIR/Contents/MacOS/AudioShare"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 cp "$ROOT_DIR/.build/receiver/receiver.jar" "$APP_DIR/Contents/Resources/receiver.jar"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/COPYING" "$ROOT_DIR/README.md" "$APP_DIR/Contents/Resources/"
 
