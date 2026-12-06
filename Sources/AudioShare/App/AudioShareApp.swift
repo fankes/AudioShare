@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appState = AppState()
         self.appState = appState
         self.statusItemController = StatusItemController(appState: appState)
-        appState.refreshDevices()
+        appState.startDeviceMonitoring()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {

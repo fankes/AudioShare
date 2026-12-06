@@ -57,6 +57,8 @@ final class AppState {
     @ObservationIgnored private var session: SharingSession?
     @ObservationIgnored private var sharingTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var deviceMonitorTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshPending = false
     @ObservationIgnored private var shuttingDown = false
     @ObservationIgnored private var stoppedByUser = false
     private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Sharing")
@@ -83,17 +85,49 @@ final class AppState {
         }
     }
 
-    func refreshDevices() {
-        guard !self.isRefreshing, !self.shuttingDown else { return }
-        self.isRefreshing = true
-        self.deviceError = nil
-        self.sharingError = nil
-        if !self.isSharing {
-            self.sharingStatus = ""
+    enum DeviceRefreshSource {
+        case manual
+        case polling
+        case connectionFailure
+    }
+
+    func startDeviceMonitoring(interval: Duration = .seconds(3)) {
+        guard self.deviceMonitorTask == nil, !self.shuttingDown else { return }
+        self.refreshDevices(source: .polling)
+        self.deviceMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: interval) } catch { return }
+                guard let self, !self.shuttingDown else { return }
+                self.refreshDevices(source: .polling)
+            }
         }
+    }
+
+    func refreshDevices(source: DeviceRefreshSource = .manual) {
+        guard !self.shuttingDown else { return }
+        if source == .manual {
+            self.deviceError = nil
+            self.sharingError = nil
+            if !self.isSharing {
+                self.sharingStatus = ""
+            }
+        }
+        guard !self.isRefreshing else {
+            if source != .polling {
+                self.refreshPending = true
+            }
+            return
+        }
+        self.isRefreshing = true
         self.refreshTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.isRefreshing = false }
+            defer {
+                self.isRefreshing = false
+                if self.refreshPending {
+                    self.refreshPending = false
+                    self.refreshDevices(source: .connectionFailure)
+                }
+            }
             do {
                 guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
                     self.deviceError = "未找到 ADB，请在设置中选择"
@@ -101,13 +135,24 @@ final class AppState {
                 }
                 let devices = try await ADBClient(executable: executable).devices()
                 try Task.checkCancellation()
-                self.devices = devices
+                self.updateDevices(devices)
             } catch is CancellationError {
                 return
             } catch {
                 Self.logger.error("刷新设备失败：\(error.localizedDescription, privacy: .private)")
                 self.deviceError = "刷新失败，请检查 ADB 连接"
             }
+        }
+    }
+
+    private func updateDevices(_ devices: [ADBDevice]) {
+        self.devices = devices
+        self.deviceError = nil
+        guard let activeID = self.activeDeviceID, !self.isStopping else { return }
+        let isConnected = devices.contains { $0.id == activeID && $0.isAvailable }
+        if !isConnected {
+            self.sharingError = "连接意外断开，请重新连接"
+            self.beginStopping()
         }
     }
 
@@ -124,6 +169,7 @@ final class AppState {
             Self.logger.error("共享异常：\(message, privacy: .private)")
             self.sharingError = self.isStreaming ? "连接意外断开，请重新连接" : "连接失败，请重试"
             self.beginStopping()
+            self.refreshDevices(source: .connectionFailure)
         }
         self.session = session
         self.activeDeviceID = device.id
@@ -140,6 +186,7 @@ final class AppState {
                 if !(error is CancellationError), !Task.isCancelled, !self.isStopping, self.sharingError == nil {
                     Self.logger.error("启动共享失败：\(error.localizedDescription, privacy: .private)")
                     self.sharingError = "共享失败，请检查连接与录制权限"
+                    self.refreshDevices(source: .connectionFailure)
                 }
                 await self.finishSession(session)
             }
@@ -183,7 +230,11 @@ final class AppState {
 
     func shutdown() async {
         self.shuttingDown = true
+        self.deviceMonitorTask?.cancel()
+        self.deviceMonitorTask = nil
+        self.refreshPending = false
         self.refreshTask?.cancel()
+        await self.refreshTask?.value
         self.sharingTask?.cancel()
         await self.sharingTask?.value
         if let session = self.session {

@@ -125,6 +125,94 @@ struct AppStateTests {
         await state.shutdown()
     }
 
+    @Test func `polling updates device list without dismissing disconnect notice and stops on shutdown`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let listing = directory.appendingPathComponent("devices")
+        try "List of devices attached\nfirst device model:First\n"
+            .write(to: listing, atomically: true, encoding: .utf8)
+        state.sharingError = "连接意外断开，请重新连接"
+
+        state.startDeviceMonitoring(interval: .milliseconds(30))
+        try await self.waitUntil { state.devices.map(\.id) == ["first"] }
+        try "List of devices attached\nsecond device model:Second\n"
+            .write(to: listing, atomically: true, encoding: .utf8)
+        try await self.waitUntil { state.devices.map(\.id) == ["second"] }
+        #expect(state.sharingError == "连接意外断开，请重新连接")
+
+        await state.shutdown()
+        try "List of devices attached\n".write(to: listing, atomically: true, encoding: .utf8)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(state.devices.map(\.id) == ["second"])
+    }
+
+    @Test func `failure refresh preserves notice while manual refresh dismisses it`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        state.sharingError = "连接意外断开，请重新连接"
+
+        state.refreshDevices(source: .connectionFailure)
+        try await self.waitUntil { !state.isRefreshing }
+        #expect(state.devices.isEmpty)
+        #expect(state.sharingError == "连接意外断开，请重新连接")
+        state.refreshDevices()
+        #expect(state.sharingError == nil)
+        await state.shutdown()
+    }
+
+    @Test func `failure during refresh queues one followup and polling does not queue more`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state, delayed: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let calls = directory.appendingPathComponent("calls")
+
+        state.refreshDevices(source: .polling)
+        try await self.waitUntil { FileManager.default.fileExists(atPath: calls.path) }
+        state.refreshDevices(source: .connectionFailure)
+        state.refreshDevices(source: .connectionFailure)
+        state.refreshDevices(source: .polling)
+        try await self.waitUntil { !state.isRefreshing }
+
+        #expect(try String(contentsOf: calls, encoding: .utf8) == "call\ncall\n")
+        await state.shutdown()
+    }
+
+    @Test func `connection startup failure immediately refreshes devices`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        state.devices = [ADBDevice(serial: "gone", name: "Gone", state: .device)]
+
+        state.startSharing(with: state.devices[0])
+        try await self.waitUntil { !state.isSharing && !state.isRefreshing }
+
+        #expect(state.devices.isEmpty)
+        #expect(state.sharingError == "共享失败，请检查连接与录制权限")
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
+        await state.shutdown()
+    }
+
+    private func makeListingADB(for state: AppState, delayed: Bool = false) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let listing = directory.appendingPathComponent("devices")
+        try "List of devices attached\n".write(to: listing, atomically: true, encoding: .utf8)
+        let executable = directory.appendingPathComponent("adb")
+        let delay = delayed ? "/bin/sleep 0.1\n" : ""
+        let script = "#!/bin/sh\nprintf 'call\\n' >> '\(directory.path)/calls'\n"
+            + delay + "exec /bin/cat '\(listing.path)'\n"
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        state.adbPath = executable.path
+        return directory
+    }
+
     private func makeState() throws -> (AppState, String) {
         let suite = "AudioShare.Tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
