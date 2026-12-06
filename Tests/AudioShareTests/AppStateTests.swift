@@ -83,6 +83,48 @@ struct AppStateTests {
         #expect(!state.isSharing)
     }
 
+    @Test func `only one device can start and stopping still blocks another start`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        state.adbPath = "/usr/bin/true"
+        let first = ADBDevice(serial: "first", name: "First", state: .device)
+        let second = ADBDevice(serial: "second", name: "Second", state: .device)
+
+        state.startSharing(with: first)
+        state.startSharing(with: second)
+        #expect(state.activeDeviceID == "first")
+        state.stopSharing()
+        state.startSharing(with: second)
+        #expect(state.activeDeviceID == "first")
+        #expect(state.isStopping)
+        try await self.waitUntil { !state.isSharing }
+
+        state.startSharing(with: second)
+        #expect(state.activeDeviceID == "second")
+        state.stopSharing()
+        await state.shutdown()
+    }
+
+    @Test func `active device item survives list refresh until session ends`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        state.adbPath = "/usr/bin/true"
+        let first = ADBDevice(serial: "first", name: "First", state: .device)
+        let second = ADBDevice(serial: "second", name: "Second", state: .device)
+        state.devices = [first, second]
+        state.startSharing(with: first)
+        #expect(state.displayedDevices == [first, second])
+
+        state.devices = [second]
+        #expect(state.displayedDevices == [second, first])
+        state.devices = []
+        #expect(state.displayedDevices == [first])
+        state.stopSharing()
+        try await self.waitUntil { !state.isSharing }
+        #expect(state.displayedDevices.isEmpty)
+        await state.shutdown()
+    }
+
     private func makeState() throws -> (AppState, String) {
         let suite = "AudioShare.Tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

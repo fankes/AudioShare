@@ -65,6 +65,14 @@ final class AppState {
         self.activeDeviceID != nil
     }
 
+    var displayedDevices: [ADBDevice] {
+        guard let activeID = self.activeDeviceID,
+              !self.devices.contains(where: { $0.id == activeID }),
+              let device = self.session?.device
+        else { return self.devices }
+        return self.devices + [device]
+    }
+
     var resolvedADBPath: String? {
         ADBClient.resolveExecutable(configuredPath: self.adbPath)?.path
     }
