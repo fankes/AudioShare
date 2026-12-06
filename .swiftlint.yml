@@ -1,0 +1,11 @@
+included:
+  - Sources
+excluded:
+  - .build
+  - .swiftpm
+  - dist
+  - legacy
+line_length: 120
+identifier_name:
+  excluded:
+    - id

@@ -1,36 +1,12 @@
-# Gradle
-.gradle/
-/build/
-local.properties
+# Swift Package Manager
+.build/
+.swiftpm/
 
-# Android
-*.iml
-.idea/
-/captures/
-.externalNativeBuild/
-.cxx/
+# Local builds
+dist/
 
-# Flutter
-client/.dart_tool/
-client/build/
-client/.flutter-plugins
-client/.flutter-plugins-dependencies
-
-# Windows build artifacts
-*.obj
-*.ilk
-*.pdb
-*.suo
-*.user
-/msvs_cmake/
-
-# macOS system
+# macOS and editors
 .DS_Store
-
-# Release archives produced by tools/package_windows.ps1
-/dist/
-
-# Editor
-.directory
-*.swp
-*~
+.idea/
+*.xcuserstate
+xcuserdata/

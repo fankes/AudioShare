@@ -1,103 +1,83 @@
 # AudioShare
 
-Stream Windows and macOS system audio to Android over ADB.
+将 Mac 的系统音频通过 USB 或 ADB over Wi-Fi 传输到 Android，在手机扬声器或耳机上播放。
 
-[English](README.md) | [简体中文](docs/README.zh-CN.md)
+AudioShare 正在使用 Swift、SwiftUI 和 AppKit 重写为 macOS 原生菜单栏应用，无需 Flutter 环境。
 
-AudioShare sends Windows or macOS system audio to an Android device through ADB. It works over USB and ADB over Wi-Fi, requires no extra hardware, and plays computer audio through the phone's speaker or headphones.
+> 当前为早期开发版本，仅提供菜单栏界面与设置骨架，尚不支持音频传输。
 
-## Features
+## 功能
 
-- WASAPI loopback system-audio capture on Windows (48 kHz stereo PCM16).
-- ScreenCaptureKit system-audio capture on macOS 13 or later.
-- USB and ADB over Wi-Fi connections through an ADB reverse tunnel.
-- Automatic reconnection to the last used device.
-- Bundled ADB and Android server, with no separate Android app to install.
+- 菜单栏入口，点击即可展开面板，无常驻 Dock 图标。
+- 设备与设置页面。
+- 跟随系统、浅色和深色外观，自动保存偏好。
 
-## Quick Start
+后续将接入 ADB 设备连接、系统音频采集和 Android 端播放。
 
-1. Download the package for your platform from [Releases](https://github.com/ysbing/AudioShare/releases) and extract it.
-2. Enable USB debugging on the Android device, then connect it by USB or pair it with ADB over Wi-Fi.
-3. Start AudioShare and select **Connect** when the device appears.
+## 构建与运行
 
-On first use on macOS, allow **Screen & System Audio Recording** when prompted. To grant it later, open **System Settings > Privacy & Security > Screen & System Audio Recording**, then quit and reopen AudioShare before reconnecting.
+需要 macOS 15+、Swift 6.2+ 及 Xcode / Command Line Tools。
 
-## Requirements
-
-| Platform | Runtime requirements | Build requirements |
-| --- | --- | --- |
-| Windows | Windows 10/11 x64 and working ADB drivers | Flutter 3.x and Visual Studio 2022+ with the Desktop C++ workload |
-| macOS | macOS 13+ | Flutter 3.x and Xcode 14+ |
-| Android device | USB debugging enabled, or paired ADB over Wi-Fi | Android Studio or JDK, only when building the server |
-
-Use the language menu in the upper-right corner to change the language of the interface. The first entry follows the language the operating system reports. The app ships translations for English, Simplified Chinese, Traditional Chinese, Spanish, Portuguese, Russian, Japanese, Korean, German, French, Italian, Hindi, Arabic, Turkish, Vietnamese, Indonesian, Polish, Thai, Dutch, Swedish, Czech, Hebrew, Ukrainian, Romanian, Greek, Hungarian, Danish and Finnish. Enable the option at the bottom of the window to reconnect automatically on future launches.
-
-## Build from Source
+在仓库根目录执行：
 
 ```bash
-cd client
-flutter pub get
-flutter gen-l10n
-flutter analyze
-flutter test
+./Scripts/build.sh
 ```
 
-Build the Windows client:
+构建完成后，在 Finder 中打开 `dist/AudioShare.app`，点击菜单栏的扬声器图标展开面板。构建脚本默认生成本机架构的 Release 应用，使用本地 ad-hoc 签名，未经公证。
 
-```powershell
-cd client
-flutter build windows --release
-```
-
-Output: `client/build/windows/x64/runner/Release/audioshare.exe`. AudioShare loads `adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`, `audio_capture.dll`, and the `server` asset from that directory at runtime, so the whole `Release` directory has to be shipped; a package that only contains `audioshare.exe` stays stuck on "Connecting".
-
-Package the build output with `./tools/package_windows.ps1 [-Version <version>]`, which validates those files and writes `dist/audioshare-<version>-win.7z`:
-
-```powershell
-./tools/package_windows.ps1
-```
-
-Build the macOS client:
+构建 Debug 应用：
 
 ```bash
-cd client
-flutter build macos --release
+./Scripts/build.sh debug
 ```
 
-Output: `client/build/macos/Build/Products/Release/AudioShare.app`
+## 开发
 
-Package the build output with `./tools/package_macos.sh [--version <version>]`, which validates those files, ad-hoc signs the bundle, and writes `dist/audioshare-<version>-macos.zip`:
+项目使用 Swift Package Manager，无第三方 Swift 依赖。
 
 ```bash
-./tools/package_macos.sh
+swift build
 ```
 
-Build the Android server. The output is copied to `client/assets/server`:
+安装 SwiftFormat、SwiftLint 和 ShellCheck 后，可执行以下检查：
 
 ```bash
-./gradlew :server:assembleRelease
+swiftformat --lint Package.swift Sources
 ```
 
-## Continuous Integration
+```bash
+swiftlint lint --strict
+```
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) builds the Android server and both desktop clients on every push and pull request. Each run uploads `audioshare-<version>-win.7z` and `audioshare-<version>-macos.zip` as artifacts; pushing a `v*` tag also attaches both packages to the GitHub release.
+```bash
+shellcheck Scripts/build.sh
+```
 
-The macOS job runs without an Apple Developer certificate and ad-hoc signs the bundle, so its packages are not notarized.
-
-## Project Structure
+### 目录结构
 
 ```text
 AudioShare/
-├── client/                  Flutter desktop client
-│   ├── lib/                 UI, device state, ADB, and FFI bindings
-│   ├── native/              Windows and macOS audio-capture implementations
-│   ├── assets/              Bundled ADB binaries and Android server
-│   ├── windows/             Windows runner and CMake configuration
-│   └── macos/               macOS runner and Xcode configuration
-├── server/                  Android audio playback server
-└── tools/                   Repository tooling and branding assets
+├── Package.swift               SwiftPM 构建配置
+├── Sources/AudioShare/
+│   ├── App/                    应用生命周期、状态与菜单栏控制
+│   └── Features/
+│       ├── MenuBar/            弹出面板
+│       ├── Devices/            设备页面
+│       └── Settings/           设置页面
+├── Resources/                  应用配置
+├── Scripts/                    构建与打包脚本
+└── legacy/                     旧版项目，实现参考
 ```
 
-## License
+## 项目来源
 
-Licensed under [LGPL-3.0-or-later](LICENSE).
+本项目源自 [ysbing/AudioShare](https://github.com/ysbing/AudioShare)，感谢原作者及贡献者。
+
+原 Flutter 版本已归档至 [`legacy/`](legacy/)，仅作实现参考，不参与当前原生应用的构建与打包。旧版使用说明见 [`legacy/README.md`](legacy/README.md) 和[简体中文文档](legacy/docs/README.zh-CN.md)。原生重写版本与旧版发布包不同，目前仍处于开发阶段。
+
+原生工程组织与菜单栏交互参考 [MihomoBar](https://github.com/ariakeumi/MihomoBar)。
+
+## 许可证
+
+本项目采用 [LGPL-3.0-or-later](LICENSE) 许可证，配套 GPLv3 许可文本见 [COPYING](COPYING)。第三方组件保留各自的许可证。
