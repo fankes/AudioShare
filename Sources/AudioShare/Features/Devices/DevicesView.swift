@@ -14,11 +14,11 @@ struct DevicesView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.borderless)
-                .disabled(self.appState.isRefreshing)
+                .disabled(self.appState.isManualRefreshing)
                 .help("刷新设备")
                 .accessibilityLabel("刷新设备")
             }
-            if self.appState.isRefreshing, self.appState.displayedDevices.isEmpty {
+            if self.appState.isManualRefreshing, self.appState.displayedDevices.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if self.appState.displayedDevices.isEmpty, self.appState.deviceError == nil {
                 VStack(spacing: 10) {

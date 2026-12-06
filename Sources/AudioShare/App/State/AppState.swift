@@ -47,6 +47,7 @@ final class AppState {
     var page = Page.devices
     var devices: [ADBDevice] = []
     var isRefreshing = false
+    var isManualRefreshing = false
     var deviceError: String?
     var sharingError: String?
     var activeDeviceID: String?
@@ -121,6 +122,7 @@ final class AppState {
         guard !self.shuttingDown else { return }
         if source == .manual {
             self.clearRefreshNotices()
+            self.isManualRefreshing = true
         }
         guard !self.isRefreshing else {
             if source != .polling {
@@ -140,6 +142,8 @@ final class AppState {
                 if self.refreshPending {
                     self.refreshPending = false
                     self.refreshDevices(source: .connectionFailure)
+                } else {
+                    self.isManualRefreshing = false
                 }
             }
             do {

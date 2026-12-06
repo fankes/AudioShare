@@ -124,6 +124,73 @@ struct AppStateTests {
         await state.shutdown()
     }
 
+    @Test func `background refreshes do not show manual loading feedback`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state, delayed: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        for source in [AppState.DeviceRefreshSource.polling, .connectionFailure] {
+            state.refreshDevices(source: source)
+
+            #expect(state.isRefreshing)
+            #expect(!state.isManualRefreshing)
+            try await self.waitUntil { !state.isRefreshing }
+            #expect(!state.isManualRefreshing)
+            #expect(state.devices.isEmpty)
+        }
+        await state.shutdown()
+    }
+
+    @Test func `manual refresh shows loading feedback until completion`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state, delayed: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        state.refreshDevices()
+
+        #expect(state.isRefreshing)
+        #expect(state.isManualRefreshing)
+        try await self.waitUntil { !state.isRefreshing }
+        #expect(!state.isManualRefreshing)
+        await state.shutdown()
+    }
+
+    @Test func `manual refresh during polling keeps feedback through queued query`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let directory = try self.makeListingADB(for: state, delayed: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let calls = directory.appendingPathComponent("calls")
+        state.refreshDevices(source: .polling)
+        try await self.waitUntil { FileManager.default.fileExists(atPath: calls.path) }
+
+        state.refreshDevices()
+        #expect(state.isManualRefreshing)
+        try await self.waitUntil { (try? String(contentsOf: calls, encoding: .utf8)) == "call\ncall\n" }
+        #expect(state.isRefreshing)
+        #expect(state.isManualRefreshing)
+        try await self.waitUntil { !state.isRefreshing }
+
+        #expect(!state.isManualRefreshing)
+        await state.shutdown()
+    }
+
+    @Test func `failed manual refresh clears loading feedback`() async throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        state.adbPath = "/missing/adb"
+
+        state.refreshDevices()
+        #expect(state.isManualRefreshing)
+        try await self.waitUntil { !state.isRefreshing }
+
+        #expect(!state.isManualRefreshing)
+        #expect(state.deviceError == "未找到 ADB，请在设置中选择")
+        await state.shutdown()
+    }
+
     private func makeListingADB(for state: AppState, delayed: Bool = false) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
