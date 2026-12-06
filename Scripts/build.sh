@@ -9,6 +9,15 @@ case "$CONFIGURATION" in
     *) printf 'Usage: %s [debug|release]\n' "$0" >&2; exit 1 ;;
 esac
 
+SIGNING_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGNING_IDENTITY" && -f "$ROOT_DIR/.codesign-identity" ]]; then
+    IFS= read -r SIGNING_IDENTITY < "$ROOT_DIR/.codesign-identity"
+fi
+if [[ -z "$SIGNING_IDENTITY" || "$SIGNING_IDENTITY" == "-" ]]; then
+    printf 'Set CODESIGN_IDENTITY or save a development certificate SHA-1 in .codesign-identity. Ad-hoc signing is not supported.\n' >&2
+    exit 1
+fi
+
 cd "$ROOT_DIR"
 "$ROOT_DIR/Scripts/build_receiver.sh"
 swift build --configuration "$CONFIGURATION" --product AudioShare
@@ -21,6 +30,6 @@ cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 cp "$ROOT_DIR/.build/receiver/receiver.jar" "$APP_DIR/Contents/Resources/receiver.jar"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/COPYING" "$ROOT_DIR/README.md" "$APP_DIR/Contents/Resources/"
 
-codesign --force --sign - "$APP_DIR"
+codesign --force --sign "$SIGNING_IDENTITY" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 printf '\nBuilt: %s\n' "$APP_DIR"

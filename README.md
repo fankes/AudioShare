@@ -38,7 +38,9 @@ AudioShare 正在使用 Swift、SwiftUI 和 AppKit 重写为 macOS 原生菜单�
 ./Scripts/build.sh
 ```
 
-构建完成后，在 Finder 中打开 `dist/AudioShare.app`，点击菜单栏的扬声器图标展开面板。构建脚本默认生成本机架构的 Release 应用，使用本地 ad-hoc 签名，未经公证。
+首次构建前，使用 `security find-identity -v -p codesigning` 查看本机开发证书，将选定证书的 SHA-1 指纹保存为根目录 `.codesign-identity` 的单行内容（此文件不提交），也可通过 `CODESIGN_IDENTITY` 环境变量指定。
+
+构建完成后，在 Finder 中打开 `dist/AudioShare.app`，点击菜单栏的扬声器图标展开面板。构建脚本默认生成本机架构的 Release 应用，使用配置的开发证书签名，未经公证。缺少签名配置时会报错，不回退到 ad-hoc 签名。保持签名团队、应用标识和运行路径一致，有助于系统在重新构建后识别录制授权；首次从 ad-hoc 切换到开发证书后，可能需要重新授权。
 
 构建 Debug 应用：
 

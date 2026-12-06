@@ -4,6 +4,7 @@
 
 # Local builds
 dist/
+.codesign-identity
 
 # macOS and editors
 .DS_Store
