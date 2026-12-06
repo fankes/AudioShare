@@ -10,14 +10,8 @@ struct MenuBarRootView: View {
         VStack(spacing: 12) {
             self.header
 
-            Picker("页面", selection: $appState.page) {
-                ForEach(AppState.Page.allCases) { page in
-                    Text(page.title).tag(page)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityIdentifier("pagePicker")
+            PageTabControl(selection: $appState.page)
+                .frame(height: 24)
 
             Group {
                 switch self.appState.page {
@@ -34,8 +28,6 @@ struct MenuBarRootView: View {
         }
         .padding(16)
         .frame(width: 360, height: 400)
-        .background(.background)
-        .preferredColorScheme(self.appState.appearance.colorScheme)
     }
 
     private var header: some View {
