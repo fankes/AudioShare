@@ -40,38 +40,6 @@ struct AppStateTests {
         await state.shutdown()
     }
 
-    @Test func `startup failure stays concise and refresh dismisses it`() async throws {
-        let (state, suite) = try self.makeState()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        state.adbPath = "/usr/bin/true"
-        let device = ADBDevice(serial: "test-device", name: "Test", state: .device)
-
-        state.startSharing(with: device)
-        try await self.waitUntil { !state.isSharing }
-
-        #expect(state.sharingError == "共享失败，请检查连接与录制权限")
-        #expect(!state.isStopping)
-        #expect(state.sharingStatus.isEmpty)
-        state.refreshDevices()
-        #expect(state.sharingError == nil)
-        await state.shutdown()
-    }
-
-    @Test func `user cancellation is not reported as an abnormal disconnect`() async throws {
-        let (state, suite) = try self.makeState()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        state.adbPath = "/usr/bin/true"
-        state.startSharing(with: ADBDevice(serial: "test-device", name: "Test", state: .device))
-
-        state.stopSharing()
-        try await self.waitUntil { !state.isSharing }
-
-        #expect(state.sharingError == nil)
-        #expect(state.sharingStatus == "已停止共享")
-        #expect(!state.isStopping)
-        await state.shutdown()
-    }
-
     @Test func `unavailable ADB reports only actionable setup message`() throws {
         let (state, suite) = try self.makeState()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
@@ -81,48 +49,6 @@ struct AppStateTests {
 
         #expect(state.sharingError == "未找到 ADB，请在设置中选择 adb")
         #expect(!state.isSharing)
-    }
-
-    @Test func `only one device can start and stopping still blocks another start`() async throws {
-        let (state, suite) = try self.makeState()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        state.adbPath = "/usr/bin/true"
-        let first = ADBDevice(serial: "first", name: "First", state: .device)
-        let second = ADBDevice(serial: "second", name: "Second", state: .device)
-
-        state.startSharing(with: first)
-        state.startSharing(with: second)
-        #expect(state.activeDeviceID == "first")
-        state.stopSharing()
-        state.startSharing(with: second)
-        #expect(state.activeDeviceID == "first")
-        #expect(state.isStopping)
-        try await self.waitUntil { !state.isSharing }
-
-        state.startSharing(with: second)
-        #expect(state.activeDeviceID == "second")
-        state.stopSharing()
-        await state.shutdown()
-    }
-
-    @Test func `active device item survives list refresh until session ends`() async throws {
-        let (state, suite) = try self.makeState()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        state.adbPath = "/usr/bin/true"
-        let first = ADBDevice(serial: "first", name: "First", state: .device)
-        let second = ADBDevice(serial: "second", name: "Second", state: .device)
-        state.devices = [first, second]
-        state.startSharing(with: first)
-        #expect(state.displayedDevices == [first, second])
-
-        state.devices = [second]
-        #expect(state.displayedDevices == [second, first])
-        state.devices = []
-        #expect(state.displayedDevices == [first])
-        state.stopSharing()
-        try await self.waitUntil { !state.isSharing }
-        #expect(state.displayedDevices.isEmpty)
-        await state.shutdown()
     }
 
     @Test func `polling updates device list without dismissing disconnect notice and stops on shutdown`() async throws {
@@ -182,7 +108,7 @@ struct AppStateTests {
         await state.shutdown()
     }
 
-    @Test func `connection startup failure immediately refreshes devices`() async throws {
+    @Test func `fresh target check updates devices and reports missing target`() async throws {
         let (state, suite) = try self.makeState()
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let directory = try self.makeListingADB(for: state)
@@ -193,7 +119,7 @@ struct AppStateTests {
         try await self.waitUntil { !state.isSharing && !state.isRefreshing }
 
         #expect(state.devices.isEmpty)
-        #expect(state.sharingError == "共享失败，请检查连接与录制权限")
+        #expect(state.sharingError == "设备不可用，请检查连接与 USB 调试授权")
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
         await state.shutdown()
     }

@@ -1,7 +1,15 @@
 import Foundation
 
 @MainActor
-final class SharingSession {
+protocol SharingSessionProtocol: AnyObject {
+    var id: UUID { get }
+    var device: ADBDevice { get }
+    func start(onStage: (String) -> Void) async throws
+    func stop() async -> [String]
+}
+
+@MainActor
+final class SharingSession: SharingSessionProtocol {
     let id = UUID()
     let device: ADBDevice
     private let adb: ADBClient

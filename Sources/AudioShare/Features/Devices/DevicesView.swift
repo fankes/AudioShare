@@ -67,9 +67,10 @@ struct DevicesView: View {
             if self.appState.activeDeviceID == device.id {
                 Button(self.appState.isStreaming ? "停止" : "取消") { self.appState.stopSharing() }
                     .disabled(self.appState.isStopping)
+            } else if self.appState.requestedDevice?.id == device.id {
+                Button("取消") { self.appState.cancelSharingRequest() }
             } else {
                 Button("共享") { self.appState.startSharing(with: device) }
-                    .disabled(!device.isAvailable || self.appState.isSharing)
             }
         }
         .padding(10)
