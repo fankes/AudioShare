@@ -45,6 +45,7 @@ struct DevicesView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
+                .scrollClipDisabled()
             }
         }
         .accessibilityIdentifier("devicesPage")
@@ -75,6 +76,11 @@ struct DevicesView: View {
         }
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            if self.appState.activeDeviceID == device.id, self.appState.isStreaming, !self.appState.isStopping {
+                DeviceSharingBorder()
+            }
+        }
     }
 
     private func errorMessage(_ message: String) -> some View {
