@@ -20,24 +20,19 @@ struct DevicesView: View {
             }
             if self.appState.isRefreshing, self.appState.displayedDevices.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if self.appState.displayedDevices.isEmpty, self.appState.deviceError == nil {
+                VStack(spacing: 10) {
+                    if let error = self.appState.sharingError {
+                        self.errorMessage(error)
+                    }
+                    self.emptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
                         if let error = self.appState.sharingError ?? self.appState.deviceError {
                             self.errorMessage(error)
-                        }
-                        if self.appState.displayedDevices.isEmpty, self.appState.deviceError == nil {
-                            VStack(spacing: 10) {
-                                Image(systemName: "iphone.and.arrow.forward")
-                                    .font(.system(size: 28))
-                                    .accessibilityHidden(true)
-                                Text("暂无设备").font(.headline)
-                                Text("连接 Android 并允许 USB 调试，或使用已连接的无线 ADB 设备。")
-                                    .font(.caption)
-                                    .multilineTextAlignment(.center)
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 24)
                         }
                         ForEach(self.appState.displayedDevices) { device in
                             self.deviceRow(device)
@@ -49,6 +44,19 @@ struct DevicesView: View {
             }
         }
         .accessibilityIdentifier("devicesPage")
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "iphone.and.arrow.forward")
+                .font(.system(size: 28))
+                .accessibilityHidden(true)
+            Text("暂无设备").font(.headline)
+            Text("连接 Android 并允许 USB 调试，或使用已连接的无线 ADB 设备。")
+                .font(.caption)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary)
     }
 
     private func deviceRow(_ device: ADBDevice) -> some View {
