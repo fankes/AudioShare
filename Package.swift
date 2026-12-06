@@ -9,5 +9,6 @@ let package = Package(
     ],
     targets: [
         .executableTarget(name: "AudioShare"),
+        .testTarget(name: "AudioShareTests", dependencies: ["AudioShare"]),
     ],
 )

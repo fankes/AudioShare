@@ -1,0 +1,149 @@
+import Foundation
+
+@MainActor
+final class SharingSession {
+    let id = UUID()
+    let device: ADBDevice
+    private let adb: ADBClient
+    private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    private var socketName: String {
+        "audioshare_\(self.token)"
+    }
+
+    private var remotePath: String {
+        "/data/local/tmp/audioshare_\(self.token).jar"
+    }
+
+    private var transport: PCMTransport?
+    private var capture: SystemAudioCapture?
+    private var receiver: RunningProcess?
+    private var receiverMonitor: Task<Void, Never>?
+    private var remoteFileAttempted = false
+    private var reverseAttempted = false
+    private var cleanupTask: Task<[String], Never>?
+    private var stopping = false
+    private let onFailure: @MainActor @Sendable (String) -> Void
+
+    init(device: ADBDevice, adb: ADBClient, onFailure: @escaping @MainActor @Sendable (String) -> Void) {
+        self.device = device
+        self.adb = adb
+        self.onFailure = onFailure
+    }
+
+    func start(onStage: (String) -> Void) async throws {
+        guard let jar = Bundle.main.url(forResource: "receiver", withExtension: "jar") else {
+            throw SharingError("应用缺少 Android 接收端，请使用 Scripts/build.sh 重新构建")
+        }
+        let failure: @Sendable (String) -> Void = { [weak self] message in
+            Task { @MainActor [weak self] in
+                guard let self, !self.stopping else { return }
+                self.onFailure(message)
+            }
+        }
+        onStage("等待系统音频录制授权…")
+        let capture = SystemAudioCapture(onFailure: failure)
+        self.capture = capture
+        let filter = try await capture.prepare()
+        try Task.checkCancellation()
+
+        onStage("正在建立音频连接…")
+        let transport = PCMTransport(onFailure: failure)
+        self.transport = transport
+        let port = try await transport.start()
+        try Task.checkCancellation()
+
+        onStage("正在发送 Android 接收端…")
+        self.remoteFileAttempted = true
+        _ = try await self.adb.run(serial: self.device.serial, arguments: ["push", jar.path, self.remotePath])
+        try Task.checkCancellation()
+        self.reverseAttempted = true
+        _ = try await self.adb.run(
+            serial: self.device.serial,
+            arguments: ["reverse", "localabstract:\(self.socketName)", "tcp:\(port)"],
+        )
+        try Task.checkCancellation()
+
+        onStage("正在启动 Android 播放器…")
+        let receiver = try self.adb.launchReceiver(
+            serial: self.device.serial, remotePath: self.remotePath, socketName: self.socketName, token: self.token,
+        )
+        self.receiver = receiver
+        self.receiverMonitor = Task { [weak self] in
+            do {
+                _ = try await receiver.wait()
+                guard let self, !self.stopping else { return }
+                self.onFailure("Android 播放器已退出")
+            } catch {
+                guard let self, !self.stopping else { return }
+                self.onFailure("Android 播放器退出：\(error.localizedDescription)")
+            }
+        }
+        try await transport.authenticate(token: self.token)
+        try Task.checkCancellation()
+        onStage("正在启动系统音频采集…")
+        try await capture.start(filter: filter, transport: transport)
+        try Task.checkCancellation()
+    }
+
+    func stop() async -> [String] {
+        if let task = self.cleanupTask {
+            return await task.value
+        }
+        self.stopping = true
+        self.transport?.close()
+        self.transport = nil
+        let task = Task { @MainActor in
+            var errors: [String] = []
+            await self.capture?.stop()
+            self.capture = nil
+            if let receiver = self.receiver {
+                // EOF normally ends the remote receiver; the identity-checked kill is a fallback.
+                let output = receiver.outputSnapshot()
+                if let pid = Self.receiverPID(from: output) {
+                    let command = "if [ -r /proc/\(pid)/cmdline ] && "
+                        + "tr '\\000' ' ' < /proc/\(pid)/cmdline | grep -F -q -- '\(self.remotePath)'; "
+                        + "then kill \(pid); fi"
+                    do {
+                        _ = try await self.adb.run(
+                            serial: self.device.serial,
+                            arguments: ["shell", command],
+                            timeout: 3,
+                        )
+                    } catch { errors.append("结束接收端：\(error.localizedDescription)") }
+                }
+                await receiver.stop()
+            }
+            self.receiver = nil
+            self.receiverMonitor?.cancel()
+            self.receiverMonitor = nil
+            if self.reverseAttempted {
+                do {
+                    _ = try await self.adb.run(
+                        serial: self.device.serial,
+                        arguments: ["reverse", "--remove", "localabstract:\(self.socketName)"], timeout: 3,
+                    )
+                } catch { errors.append("移除音频隧道：\(error.localizedDescription)") }
+            }
+            if self.remoteFileAttempted {
+                do {
+                    _ = try await self.adb.run(
+                        serial: self.device.serial, arguments: ["shell", "rm", "-f", self.remotePath], timeout: 3,
+                    )
+                } catch { errors.append("移除接收端文件：\(error.localizedDescription)") }
+            }
+            return errors
+        }
+        self.cleanupTask = task
+        return await task.value
+    }
+
+    private static func receiverPID(from output: String) -> Int32? {
+        for line in output.split(whereSeparator: \.isNewline) {
+            guard line.hasPrefix("AUDIOSHARE_PID:"),
+                  let pid = Int32(line.dropFirst("AUDIOSHARE_PID:".count)), pid > 1
+            else { continue }
+            return pid
+        }
+        return nil
+    }
+}

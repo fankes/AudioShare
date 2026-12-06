@@ -10,6 +10,7 @@ case "$CONFIGURATION" in
 esac
 
 cd "$ROOT_DIR"
+"$ROOT_DIR/Scripts/build_receiver.sh"
 swift build --configuration "$CONFIGURATION" --product AudioShare
 BIN_DIR="$(swift build --configuration "$CONFIGURATION" --show-bin-path)"
 APP_DIR="$ROOT_DIR/dist/AudioShare.app"
@@ -17,6 +18,7 @@ APP_DIR="$ROOT_DIR/dist/AudioShare.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/AudioShare" "$APP_DIR/Contents/MacOS/AudioShare"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+cp "$ROOT_DIR/.build/receiver/receiver.jar" "$APP_DIR/Contents/Resources/receiver.jar"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/COPYING" "$ROOT_DIR/README.md" "$APP_DIR/Contents/Resources/"
 
 codesign --force --sign - "$APP_DIR"

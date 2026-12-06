@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -6,29 +7,66 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var appState = self.appState
 
-        VStack(alignment: .leading, spacing: 16) {
-            GroupBox {
-                Picker(selection: $appState.appearance) {
-                    ForEach(AppState.Appearance.allCases) { appearance in
-                        Text(appearance.title).tag(appearance)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                GroupBox {
+                    Picker(selection: $appState.appearance) {
+                        ForEach(AppState.Appearance.allCases) { appearance in
+                            Text(appearance.title).tag(appearance)
+                        }
+                    } label: {
+                        Label("外观", systemImage: "circle.lefthalf.filled")
                     }
-                } label: {
-                    Label("外观", systemImage: "circle.lefthalf.filled")
+                    .accessibilityIdentifier("appearancePicker")
+                    .padding(8)
                 }
-                .accessibilityIdentifier("appearancePicker")
-                .padding(8)
-            }
 
-            GroupBox("关于") {
-                VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("版本", value: "0.1.0")
-                    LabeledContent("许可证", value: "LGPL-3.0-or-later")
+                GroupBox("ADB") {
+                    HStack {
+                        Text(self.appState.resolvedADBPath ?? "未找到 adb")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(self.appState.resolvedADBPath ?? self.appState.adbPath)
+                        Spacer(minLength: 4)
+                        Button("选择…") { self.chooseADB() }
+                            .disabled(self.appState.isSharing)
+                    }
+                    .font(.caption)
+                    .padding(4)
+                }
+
+                Button("屏幕与系统音频录制权限…") {
+                    let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                    if let url = URL(string: address) {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
                 .font(.caption)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.link)
+
+                GroupBox("关于") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent("版本", value: "0.1.0")
+                        LabeledContent("许可证", value: "LGPL-3.0-or-later")
+                    }
+                    .font(.caption)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            .padding(.top, 4)
         }
-        .padding(.top, 4)
+    }
+
+    private func chooseADB() {
+        let panel = NSOpenPanel()
+        panel.title = "选择 adb 可执行文件"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            self.appState.adbPath = url.path
+            self.appState.refreshDevices()
+        }
     }
 }
