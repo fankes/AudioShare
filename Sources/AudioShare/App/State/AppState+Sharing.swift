@@ -12,7 +12,6 @@ extension AppState {
         guard !self.shuttingDown else { return }
         self.clearSharingRequest()
         self.sharingError = nil
-        self.stoppedByUser = false
         guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
             self.sharingError = "未找到 ADB，请在设置中选择 adb"
             return
@@ -124,6 +123,7 @@ extension AppState {
             self.sessionFailed(id: self.session?.id, message: message)
         }
         self.session = session
+        self.stoppedByUser = false
         self.listQueryVersion += 1
         self.activeDeviceID = device.id
         self.isStreaming = false
@@ -157,7 +157,7 @@ extension AppState {
             return
         }
         Self.logger.error("共享异常：\(message, privacy: .private)")
-        self.sharingError = self.isStreaming ? "连接意外断开，请重新连接" : "连接失败，请重试"
+        self.sharingError = self.isStreaming ? "连接丢失，请重新连接" : "连接失败，请重试"
         self.stopRequested = true
         self.startupTask?.cancel()
         self.checkTask?.cancel()
@@ -167,6 +167,7 @@ extension AppState {
 
     private func finishSession() async {
         guard let session = self.session else { return }
+        let switchingDevice = self.request != nil
         self.listQueryVersion += 1
         self.isStopping = true
         self.sharingStatus = "正在停止…"
@@ -184,7 +185,11 @@ extension AppState {
         self.sharingStatus = self.stoppedByUser ? "已停止共享" : ""
         if !errors.isEmpty {
             self.clearSharingRequest()
-            self.sharingError = "停止共享失败，请检查设备连接后重试"
+            if self.stoppedByUser {
+                self.sharingError = "停止共享失败，请检查设备连接后重试"
+            } else if switchingDevice, self.sharingError == nil {
+                self.sharingError = "切换设备失败，请检查设备连接后重试"
+            }
         }
     }
 }

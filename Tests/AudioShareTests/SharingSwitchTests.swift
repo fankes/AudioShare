@@ -89,7 +89,74 @@ struct SharingSwitchTests {
         #expect(fixture.state.activeDeviceID == nil)
         #expect(!fixture.state.isStreaming)
         #expect(fixture.state.requestedDevice == nil)
+        #expect(fixture.state.sharingError == "切换设备失败，请检查设备连接后重试")
+        await fixture.state.shutdown()
+    }
+
+    @Test func `connection loss keeps its notice when cleanup fails`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.sessions[0].stopErrors = ["private cleanup diagnostics"]
+
+        fixture.sessions[0].onFailure("private connection diagnostics")
+        try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
+
+        #expect(fixture.state.sharingError == "连接丢失，请重新连接")
+        #expect(fixture.state.sharingStatus.isEmpty)
+        await fixture.state.shutdown()
+    }
+
+    @Test func `polling disconnect keeps its notice when cleanup fails`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.sessions[0].stopErrors = ["private cleanup diagnostics"]
+        fixture.listing = []
+
+        fixture.state.refreshDevices(source: .polling)
+        try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
+
+        #expect(fixture.state.sharingError == "连接丢失，请重新连接")
+        #expect(fixture.state.sharingStatus.isEmpty)
+        await fixture.state.shutdown()
+    }
+
+    @Test func `manual stop failure retains its origin when another device is selected`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        let cleanup = Gate()
+        fixture.sessions[0].stopGate = cleanup
+        fixture.sessions[0].stopErrors = ["private cleanup diagnostics"]
+
+        fixture.state.stopSharing()
+        try await self.waitUntil { cleanup.isWaiting }
+        fixture.state.startSharing(with: fixture.second)
+        cleanup.open()
+        try await self.waitUntil { !fixture.state.isSharing }
+
         #expect(fixture.state.sharingError == "停止共享失败，请检查设备连接后重试")
+        #expect(fixture.state.sharingStatus == "已停止共享")
+        #expect(fixture.sessions.count == 1)
+        await fixture.state.shutdown()
+    }
+
+    @Test func `startup failure keeps its notice when cleanup fails`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        let startup = Gate()
+        fixture.nextStartGate = startup
+        fixture.startErrorID = "first"
+        fixture.state.startSharing(with: fixture.first)
+        try await self.waitUntil { startup.isWaiting }
+        fixture.sessions[0].stopErrors = ["private cleanup diagnostics"]
+
+        startup.open()
+        try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
+
+        #expect(fixture.state.sharingError == "共享失败，请检查连接与录制权限")
+        #expect(fixture.state.sharingStatus.isEmpty)
         await fixture.state.shutdown()
     }
 
