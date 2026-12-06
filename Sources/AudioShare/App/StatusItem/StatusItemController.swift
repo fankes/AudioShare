@@ -24,7 +24,7 @@ final class StatusItemController: NSObject {
             button.image = NSImage(
                 systemSymbolName: "hifispeaker.fill",
                 accessibilityDescription: "AudioShare",
-            )
+            )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 17, weight: .regular))
             button.image?.isTemplate = true
             button.toolTip = "AudioShare · macOS 音频共享"
             button.target = self

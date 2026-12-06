@@ -21,11 +21,8 @@ struct SettingsView: View {
 
             GroupBox("关于") {
                 VStack(alignment: .leading, spacing: 8) {
-                    LabeledContent("版本", value: "0.1.0 · 原生重写预览")
+                    LabeledContent("版本", value: "0.1.0")
                     LabeledContent("许可证", value: "LGPL-3.0-or-later")
-                    Text("旧版代码保留在 legacy，仅作实现参考，不随此应用打包。")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.caption)
                 .padding(8)

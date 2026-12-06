@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarRootView: View {
     @Environment(AppState.self) private var appState
+    @State private var isQuitHovered = false
 
     var body: some View {
         @Bindable var appState = self.appState
@@ -47,30 +48,34 @@ struct MenuBarRootView: View {
             }
 
             Spacer()
-
-            Text("开发中")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(.quaternary, in: Capsule())
         }
     }
 
     private var footer: some View {
         HStack {
-            Text("原生 macOS · 预览版")
+            Text("0.1.0")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             Spacer()
 
-            Button("退出") {
+            Button {
                 NSApp.terminate(nil)
+            } label: {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(
+                        self.isQuitHovered ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor),
+                    )
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .font(.caption)
+            .buttonStyle(.borderless)
+            .onHover { self.isQuitHovered = $0 }
+            .help("退出")
             .keyboardShortcut("q")
+            .accessibilityLabel("退出")
             .accessibilityIdentifier("quitButton")
         }
     }
