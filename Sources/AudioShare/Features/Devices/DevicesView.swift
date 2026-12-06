@@ -6,7 +6,7 @@ struct DevicesView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Text(self.appState.isSharing ? self.appState.sharingStatus : "Android 设备")
+                Text(self.appState.sharingStatus.isEmpty ? "Android 设备" : self.appState.sharingStatus)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -28,10 +28,7 @@ struct DevicesView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
-                        if let error = self.appState.deviceError {
-                            self.errorMessage(error)
-                        }
-                        if let error = self.appState.sharingError {
+                        if let error = self.appState.sharingError ?? self.appState.deviceError {
                             self.errorMessage(error)
                         }
                         if self.appState.devices.isEmpty, self.appState.deviceError == nil {
@@ -88,7 +85,7 @@ struct DevicesView: View {
         Text(message)
             .font(.caption)
             .foregroundStyle(.red)
+            .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
     }
 }

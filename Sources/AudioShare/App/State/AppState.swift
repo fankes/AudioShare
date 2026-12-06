@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 
 @MainActor
 @Observable
@@ -47,14 +48,18 @@ final class AppState {
     var sharingStatus = ""
     var isStopping = false
     var isStreaming = false
-    var adbPath = UserDefaults.standard.string(forKey: "adbPath") ?? "" {
-        didSet { UserDefaults.standard.set(self.adbPath, forKey: "adbPath") }
+    var adbPath: String {
+        didSet { self.defaults.set(self.adbPath, forKey: "adbPath") }
     }
+
+    @ObservationIgnored private let defaults: UserDefaults
 
     @ObservationIgnored private var session: SharingSession?
     @ObservationIgnored private var sharingTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var shuttingDown = false
+    @ObservationIgnored private var stoppedByUser = false
+    private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Sharing")
 
     var isSharing: Bool {
         self.activeDeviceID != nil
@@ -66,7 +71,7 @@ final class AppState {
 
     var appearance: Appearance {
         didSet {
-            UserDefaults.standard.set(self.appearance.rawValue, forKey: "appearance")
+            self.defaults.set(self.appearance.rawValue, forKey: "appearance")
         }
     }
 
@@ -74,12 +79,17 @@ final class AppState {
         guard !self.isRefreshing, !self.shuttingDown else { return }
         self.isRefreshing = true
         self.deviceError = nil
+        self.sharingError = nil
+        if !self.isSharing {
+            self.sharingStatus = ""
+        }
         self.refreshTask = Task { [weak self] in
             guard let self else { return }
             defer { self.isRefreshing = false }
             do {
                 guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
-                    throw SharingError("未找到 ADB，请在设置中选择已安装的 adb 可执行文件")
+                    self.deviceError = "未找到 ADB，请在设置中选择"
+                    return
                 }
                 let devices = try await ADBClient(executable: executable).devices()
                 try Task.checkCancellation()
@@ -87,7 +97,8 @@ final class AppState {
             } catch is CancellationError {
                 return
             } catch {
-                self.deviceError = error.localizedDescription
+                Self.logger.error("刷新设备失败：\(error.localizedDescription, privacy: .private)")
+                self.deviceError = "刷新失败，请检查 ADB 连接"
             }
         }
     }
@@ -95,14 +106,16 @@ final class AppState {
     func startSharing(with device: ADBDevice) {
         guard self.session == nil, device.isAvailable, !self.shuttingDown else { return }
         self.sharingError = nil
+        self.stoppedByUser = false
         guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
             self.sharingError = "未找到 ADB，请在设置中选择 adb"
             return
         }
         let session = SharingSession(device: device, adb: ADBClient(executable: executable)) { [weak self] message in
-            guard let self else { return }
-            self.sharingError = message
-            self.stopSharing()
+            guard let self, !self.isStopping else { return }
+            Self.logger.error("共享异常：\(message, privacy: .private)")
+            self.sharingError = self.isStreaming ? "连接意外断开，请重新连接" : "连接失败，请重试"
+            self.beginStopping()
         }
         self.session = session
         self.activeDeviceID = device.id
@@ -116,8 +129,9 @@ final class AppState {
                 self.isStreaming = true
                 self.sharingStatus = "正在共享系统音频"
             } catch {
-                if !(error is CancellationError), self.sharingError == nil {
-                    self.sharingError = error.localizedDescription
+                if !(error is CancellationError), !Task.isCancelled, !self.isStopping, self.sharingError == nil {
+                    Self.logger.error("启动共享失败：\(error.localizedDescription, privacy: .private)")
+                    self.sharingError = "共享失败，请检查连接与录制权限"
                 }
                 await self.finishSession(session)
             }
@@ -125,6 +139,13 @@ final class AppState {
     }
 
     func stopSharing() {
+        guard self.session != nil, !self.isStopping else { return }
+        self.stoppedByUser = true
+        self.sharingError = nil
+        self.beginStopping()
+    }
+
+    private func beginStopping() {
         guard let session = self.session, !self.isStopping else { return }
         self.isStopping = true
         self.sharingStatus = "正在停止…"
@@ -141,15 +162,14 @@ final class AppState {
         self.isStopping = true
         let errors = await session.stop()
         guard self.session?.id == session.id else { return }
-        if !errors.isEmpty {
-            let cleanup = "部分清理未完成：\n" + errors.joined(separator: "\n")
-            self.sharingError = [self.sharingError, cleanup].compactMap(\.self).joined(separator: "\n")
+        for error in errors {
+            Self.logger.error("会话清理失败：\(error, privacy: .private)")
         }
         self.session = nil
         self.activeDeviceID = nil
         self.isStopping = false
         self.isStreaming = false
-        self.sharingStatus = ""
+        self.sharingStatus = self.stoppedByUser ? "已停止共享" : ""
         self.sharingTask = nil
     }
 
@@ -163,8 +183,10 @@ final class AppState {
         }
     }
 
-    init() {
-        self.appearance = UserDefaults.standard.string(forKey: "appearance")
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.adbPath = defaults.string(forKey: "adbPath") ?? ""
+        self.appearance = defaults.string(forKey: "appearance")
             .flatMap(Appearance.init(rawValue:)) ?? .system
     }
 }
