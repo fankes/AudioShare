@@ -59,7 +59,13 @@ final class AppState {
         didSet { self.defaults.set(self.adbPath, forKey: "adbPath") }
     }
 
-    @ObservationIgnored var bufferUpdateTask: Task<Void, Never>?
+    var sharingPlaybackBufferMilliseconds: Int?
+
+    var hasPendingPlaybackBufferChange: Bool {
+        guard self.activeDeviceID != nil, !self.isStopping,
+              let applied = self.sharingPlaybackBufferMilliseconds else { return false }
+        return self.playbackBufferMilliseconds != applied
+    }
 
     var playbackBufferMilliseconds: Int {
         didSet {

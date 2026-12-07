@@ -11,8 +11,7 @@ public final class PlaybackConfigurationTest {
         rejectsInvalidOptions();
         rejectsInvalidArguments();
         rejectsInvalidMinimum();
-        liveCapacityPreservesEffectiveDefaultAndAllowsMaximum();
-        System.out.println("PlaybackConfigurationTest: all 6 test groups passed");
+        System.out.println("PlaybackConfigurationTest: all 5 test groups passed");
     }
 
     private static void defaultPreservesOriginalBuffering() {
@@ -21,7 +20,7 @@ public final class PlaybackConfigurationTest {
 
             assert configuration.bufferMilliseconds == 0;
             assert configuration.requestedFrames() == 0;
-            assert configuration.capacityBytes(4096, false) == 8192;
+            assert configuration.capacityBytes(4096) == 8192;
         }
     }
 
@@ -34,12 +33,12 @@ public final class PlaybackConfigurationTest {
                 new String[] {"receiver", TOKEN, "500"});
 
         assert minimum.requestedFrames() == 1920;
-        assert minimum.capacityBytes(4096, false) == 7680;
-        assert minimum.capacityBytes(16384, false) == 16384;
+        assert minimum.capacityBytes(4096) == 7680;
+        assert minimum.capacityBytes(16384) == 16384;
         assert middle.requestedFrames() == 6240;
-        assert middle.capacityBytes(4096, false) == 24960;
+        assert middle.capacityBytes(4096) == 24960;
         assert maximum.requestedFrames() == 24000;
-        assert maximum.capacityBytes(4096, false) == 96000;
+        assert maximum.capacityBytes(4096) == 96000;
         for (int milliseconds = 40; milliseconds <= 500; milliseconds += 10) {
             PlaybackConfiguration.fromArguments(new String[] {"receiver", TOKEN,
                     Integer.toString(milliseconds)});
@@ -66,28 +65,13 @@ public final class PlaybackConfigurationTest {
                 new String[] {"receiver", TOKEN});
         for (int minimum : new int[] {-4, 0, 1, 4097, 1073741824, Integer.MAX_VALUE}) {
             try {
-                configuration.capacityBytes(minimum, true);
+                configuration.capacityBytes(minimum);
                 throw new AssertionError("Accepted invalid minimum " + minimum);
             } catch (IllegalArgumentException expected) {
                 assert expected.getMessage().startsWith("Invalid minimum AudioTrack buffer size");
             }
         }
-        assert configuration.capacityBytes(1073741820, true) == 2147483640;
-    }
-
-    private static void liveCapacityPreservesEffectiveDefaultAndAllowsMaximum() {
-        PlaybackConfiguration configuration = PlaybackConfiguration.fromArguments(
-                new String[] {"receiver", TOKEN});
-
-        assert configuration.capacityBytes(4096, true) == 96000;
-        assert PlaybackConfiguration.defaultFrames(4096) == 2048;
-        assert configuration.capacityBytes(64000, true) == 128000;
-        assert PlaybackConfiguration.defaultFrames(64000) == 32000;
-        PlaybackConfiguration manual = PlaybackConfiguration.fromArguments(
-                new String[] {"receiver", TOKEN, "40"});
-        assert manual.capacityBytes(4096, true) == 96000;
-        assert manual.requestedFrames() == 1920;
-        assert manual.capacityBytes(64000, true) == 128000;
+        assert configuration.capacityBytes(1073741820) == 2147483640;
     }
 
     private static void assertRejected(String[] args) {

@@ -10,10 +10,8 @@ import android.net.LocalSocketAddress;
 import android.os.Build;
 import android.os.Process;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicLong;
@@ -47,8 +45,7 @@ public final class Main {
 
             int minimum = AudioTrack.getMinBufferSize(Protocol.SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            int capacityBytes = configuration.capacityBytes(minimum,
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N);
+            int capacityBytes = configuration.capacityBytes(minimum);
             AudioTrack.Builder builder = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -66,7 +63,6 @@ public final class Main {
             }
             AudioTrack track = builder.build();
             Thread telemetry = null;
-            Thread controlReader = null;
             try {
                 if (track.getState() != AudioTrack.STATE_INITIALIZED) {
                     throw new IOException("AudioTrack initialization failed");
@@ -77,7 +73,6 @@ public final class Main {
                     requireBufferSize(track.setBufferSizeInFrames(systemDefaultFrames));
                     systemDefaultFrames = track.getBufferSizeInFrames();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        // The larger physical capacity must not become the default start threshold.
                         track.setStartThresholdInFrames(systemDefaultFrames);
                         systemDefaultThreshold = track.getStartThresholdInFrames();
                     }
@@ -105,18 +100,13 @@ public final class Main {
                         + ", defaultFrames=" + systemDefaultFrames
                         + ", capacityFrames=" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
                         ? track.getBufferCapacityInFrames() : track.getBufferSizeInFrames()));
-                BufferControl control = new BufferControl();
-                Playback playback = new Playback(track, preRollBytes, control,
-                        systemDefaultFrames, systemDefaultThreshold);
+                Playback playback = new Playback(track, preRollBytes);
                 output.write("READY\n".getBytes(StandardCharsets.US_ASCII));
                 output.flush();
                 telemetry = new Thread(() -> sendTelemetry(track, playback, output),
                         "AudioShare telemetry");
                 telemetry.setDaemon(true);
                 telemetry.start();
-                controlReader = new Thread(() -> readControl(control), "AudioShare control");
-                controlReader.setDaemon(true);
-                controlReader.start();
                 Protocol.pump(input, playback);
             } finally {
                 // Closing before joining also releases a telemetry write blocked by a silent peer.
@@ -124,7 +114,6 @@ public final class Main {
                     socket.close();
                 } finally {
                     stopDaemon(telemetry);
-                    stopDaemon(controlReader);
                     track.release();
                 }
             }
@@ -134,22 +123,6 @@ public final class Main {
     private static void requireBufferSize(int frames) throws IOException {
         if (frames <= 0 || frames > Integer.MAX_VALUE / Protocol.FRAME_BYTES) {
             throw new IOException("Invalid effective AudioTrack buffer size: " + frames);
-        }
-    }
-
-    private static void readControl(BufferControl control) {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in,
-                StandardCharsets.US_ASCII));
-        try {
-            String line;
-            while (!Thread.currentThread().isInterrupted() && (line = reader.readLine()) != null) {
-                if (!control.offer(line)) {
-                    System.err.println("AudioShare ignored invalid buffer command");
-                }
-            }
-        } catch (Exception exception) {
-            System.err.println("AudioShare control stopped; playback remains independent");
-            exception.printStackTrace(System.err);
         }
     }
 
@@ -213,55 +186,13 @@ public final class Main {
     private static final class Playback implements Protocol.FrameSink {
         private final AudioTrack track;
         private final AtomicLong writePeakNanos = new AtomicLong();
-        private final BufferControl control;
-        private final int systemDefaultFrames;
-        private final int systemDefaultThreshold;
         private volatile long writtenFrames;
         private volatile long playingStartNanos;
         private int preRollRemaining;
 
-        Playback(AudioTrack track, int preRollBytes, BufferControl control,
-                int systemDefaultFrames, int systemDefaultThreshold) {
+        Playback(AudioTrack track, int preRollBytes) {
             this.track = track;
-            this.control = control;
-            this.systemDefaultFrames = systemDefaultFrames;
-            this.systemDefaultThreshold = systemDefaultThreshold;
             preRollRemaining = preRollBytes;
-        }
-
-        private void applyBufferRequest() {
-            BufferControl.Request request = control.take();
-            if (request == null) {
-                return;
-            }
-            String status = "unsupported";
-            int actualFrames = 0;
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    status = "failed";
-                    int requestedFrames = request.milliseconds == 0 ? systemDefaultFrames
-                            : PlaybackConfiguration.framesForMilliseconds(request.milliseconds);
-                    int result = track.setBufferSizeInFrames(requestedFrames);
-                    requireBufferSize(result);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        track.setStartThresholdInFrames(request.milliseconds == 0
-                                ? systemDefaultThreshold : track.getBufferSizeInFrames());
-                    }
-                    status = "ok";
-                }
-                actualFrames = track.getBufferSizeInFrames();
-            } catch (Exception exception) {
-                status = "failed";
-                System.err.println("AudioShare buffer command failed; playback continues");
-                exception.printStackTrace(System.err);
-                try {
-                    actualFrames = track.getBufferSizeInFrames();
-                } catch (Exception ignored) {
-                    // The failed query leaves actualFrames unknown (zero).
-                }
-            }
-            System.out.println("AUDIOSHARE_BUFFER:" + request.sequence + ":" + status + ":" + actualFrames);
-            System.out.flush();
         }
 
         @Override
@@ -269,9 +200,6 @@ public final class Main {
             int offset = 0;
             while (offset < length) {
                 boolean preRoll = preRollRemaining > 0;
-                if (!preRoll) {
-                    applyBufferRequest();
-                }
                 int requested = preRoll ? Math.min(length - offset, preRollRemaining) : length - offset;
                 // A stopped track cannot drain, so never block while filling the pre-roll.
                 long startNanos = preRoll ? 0 : System.nanoTime();

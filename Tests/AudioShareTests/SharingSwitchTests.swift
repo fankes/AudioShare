@@ -4,56 +4,125 @@ import Testing
 
 @MainActor
 struct SharingSwitchTests {
-    @Test func `buffer changes apply after commit without restarting active session`() async throws {
+    @Test func `buffer edits before sharing are saved without a pending notice`() async throws {
         let fixture = Fixture()
         defer { fixture.removeDefaults() }
-        try await fixture.startFirst()
-        #expect(fixture.bufferRequests.count == 1)
-        #expect(fixture.bufferRequests[0] == 160)
-
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
         fixture.state.playbackBufferMilliseconds = 80
-        fixture.state.applyPlaybackBuffer()
-        try await self.waitUntil { fixture.sessions[0].updates.count == 1 }
-        #expect(fixture.sessions[0].updates[0] == 80)
-        fixture.state.playbackBufferMilliseconds = 120
-        #expect(fixture.sessions[0].updates.count == 1)
-        fixture.state.applyPlaybackBuffer()
-        try await self.waitUntil { fixture.sessions[0].updates.count == 2 }
-        #expect(fixture.sessions[0].updates[1] == 120)
-        fixture.state.restorePlaybackBuffer()
-        try await self.waitUntil { fixture.sessions[0].updates.count == 3 }
-        #expect(fixture.sessions[0].updates[2] == 160)
-        #expect(fixture.sessions.count == 1)
-        #expect(fixture.log == ["check", "start first"])
-        fixture.state.startSharing(with: fixture.second)
-        try await self.waitUntil { fixture.state.isStreaming && fixture.state.activeDeviceID == "second" }
-        #expect(fixture.bufferRequests.count == 2)
-        #expect(fixture.bufferRequests[1] == 160)
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        try await fixture.startFirst()
+        #expect(fixture.bufferRequests == [80])
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
         await fixture.state.shutdown()
     }
 
-    @Test func `buffer control failure does not terminate audio and stale reply cannot update replacement`(
-    ) async throws {
+    @Test func `buffer edits leave playback unchanged and notice hides when sharing ends`() async throws {
         let fixture = Fixture()
         defer { fixture.removeDefaults() }
         try await fixture.startFirst()
-        fixture.sessions[0].updateError = true
-        fixture.state.applyPlaybackBuffer()
-        await fixture.state.bufferUpdateTask?.value
+        fixture.state.playbackBufferMilliseconds = 160
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        #expect(fixture.bufferRequests == [160])
         #expect(fixture.state.isStreaming)
-        #expect(fixture.state.sharingError == nil)
+        #expect(fixture.log == ["check", "start first"])
+        fixture.state.playbackBufferMilliseconds = 160
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.restorePlaybackBuffer()
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 120
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.stopSharing()
+        try await self.waitUntil { !fixture.state.isSharing }
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        try await fixture.startFirst()
+        #expect(fixture.bufferRequests == [160, 120])
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        await fixture.state.shutdown()
+    }
 
-        fixture.sessions[0].updateError = false
-        let gate = Gate()
-        fixture.sessions[0].updateGate = gate
-        fixture.state.applyPlaybackBuffer()
-        try await self.waitUntil { gate.isWaiting }
+    @Test func `buffer notice compares against the session value rather than the default`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        fixture.state.playbackBufferMilliseconds = 80
+        try await fixture.startFirst()
+        fixture.state.restorePlaybackBuffer()
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 89
+        #expect(fixture.state.playbackBufferMilliseconds == 80)
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.stopSharing()
+        try await self.waitUntil { !fixture.state.isSharing }
+        fixture.state.playbackBufferMilliseconds = 120
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        #expect(fixture.bufferRequests == [80])
+        await fixture.state.shutdown()
+    }
+
+    @Test func `buffer notice hides during cleanup and after connection loss`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        let cleanup = Gate()
+        fixture.sessions[0].stopGate = cleanup
+        fixture.sessions[0].onFailure("connection lost")
+        try await self.waitUntil { cleanup.isWaiting }
+        #expect(fixture.state.isStopping)
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        cleanup.open()
+        try await self.waitUntil { !fixture.state.isSharing }
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.playbackBufferMilliseconds = 120
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        await fixture.state.shutdown()
+    }
+
+    @Test func `buffer edits during startup wait for a replacement session`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        let startup = Gate()
+        fixture.nextStartGate = startup
+        fixture.state.startSharing(with: fixture.first)
+        try await self.waitUntil { startup.isWaiting }
+        fixture.state.playbackBufferMilliseconds = 80
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        startup.open()
+        try await self.waitUntil { fixture.state.isStreaming }
+        #expect(fixture.bufferRequests == [160])
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
         fixture.state.startSharing(with: fixture.second)
         try await self.waitUntil { fixture.state.isStreaming && fixture.state.activeDeviceID == "second" }
-        gate.open()
-        await Task.yield()
-        #expect(fixture.state.activeDeviceID == "second")
-        #expect(fixture.sessions[1].updates.isEmpty)
+        #expect(fixture.bufferRequests == [160, 80])
+        #expect(!fixture.state.hasPendingPlaybackBufferChange)
+        fixture.state.restorePlaybackBuffer()
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        #expect(fixture.bufferRequests == [160, 80])
+        await fixture.state.shutdown()
+    }
+
+    @Test func `failed preflight and selecting active device do not clear buffer notice`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.state.playbackBufferMilliseconds = 80
+        fixture.state.startSharing(with: fixture.first)
+        try await self.waitUntil { fixture.state.requestedDevice == nil }
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        fixture.listing = [fixture.first]
+        fixture.state.startSharing(with: fixture.second)
+        try await self.waitUntil { fixture.state.requestedDevice == nil }
+        #expect(fixture.state.hasPendingPlaybackBufferChange)
+        #expect(fixture.bufferRequests == [160])
+        #expect(fixture.state.isStreaming)
         await fixture.state.shutdown()
     }
 
@@ -566,19 +635,6 @@ struct SharingSwitchTests {
         var startError = false
         var stopErrors: [String] = []
         var startupWasCancelled = false
-        var updates: [Int?] = []
-        var updateGate: Gate?
-        var updateError = false
-
-        func updatePlaybackBuffer(milliseconds: Int?) async throws -> Int? {
-            self.updates.append(milliseconds)
-            await self.updateGate?.wait()
-            if self.updateError {
-                throw SharingError("private control error")
-            }
-            return (milliseconds ?? 160) * 48
-        }
-
         init(device: ADBDevice, onFailure: @escaping @MainActor @Sendable (String) -> Void,
              record: @escaping (String) -> Void)
         {

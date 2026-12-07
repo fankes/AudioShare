@@ -41,11 +41,8 @@ final class PlaybackConfiguration {
         return framesForMilliseconds(bufferMilliseconds);
     }
 
-    int capacityBytes(int minimumBytes, boolean liveBufferSupported) {
+    int capacityBytes(int minimumBytes) {
         defaultFrames(minimumBytes);
-        if (liveBufferSupported) {
-            return Math.max(2 * minimumBytes, framesForMilliseconds(500) * Protocol.FRAME_BYTES);
-        }
         return bufferMilliseconds == 0 ? 2 * minimumBytes
                 : Math.max(minimumBytes, requestedFrames() * Protocol.FRAME_BYTES);
     }

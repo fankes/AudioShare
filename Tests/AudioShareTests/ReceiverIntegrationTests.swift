@@ -34,12 +34,10 @@ struct ReceiverIntegrationTests {
             // Real AudioTrack initialization and PCM consumption, without recording or audible output.
             let clock = ContinuousClock()
             let started = clock.now
-            async let adjustments: Void = self.adjustBuffer(process: process)
             for index in 0 ..< 600 {
                 transport.enqueue(Data(repeating: 0, count: 1920))
                 try await clock.sleep(until: started + .milliseconds((index + 1) * 10))
             }
-            try await adjustments
             #expect(process.outputSnapshot().contains("AUDIOSHARE_PID:"))
             let feedback = try await withThrowingTaskGroup(of: PlaybackFeedback.self) { group in
                 group.addTask {
@@ -57,6 +55,9 @@ struct ReceiverIntegrationTests {
             }
             #expect(feedback.writtenFrames == 288_000)
             #expect(feedback.bufferFrames > 0)
+            if bufferMilliseconds != 0 {
+                #expect(feedback.bufferFrames >= UInt32(bufferMilliseconds * 48))
+            }
             #expect(feedback.queuedFrames <= UInt64(feedback.bufferFrames))
             print("Receiver: requestedMs=\(bufferMilliseconds) actualBufferFrames=\(feedback.bufferFrames) "
                 + "writtenFrames=\(feedback.writtenFrames) underruns=\(feedback.underruns)")
@@ -83,21 +84,5 @@ struct ReceiverIntegrationTests {
         _ = try await adb.run(serial: serial, arguments: ["shell", "rm", "-f", remote])
         let remaining = try await adb.run(serial: serial, arguments: ["reverse", "--list"])
         #expect(remaining.stdout == baseline.stdout)
-    }
-
-    @MainActor
-    private func adjustBuffer(process: RunningProcess) async throws {
-        try await Task.sleep(for: .seconds(1))
-        for (index, milliseconds) in [500, 40, 160, 0].enumerated() {
-            let frames = try await PlaybackBufferControl.apply(
-                to: process, sequence: Int32(index + 1), milliseconds: milliseconds == 0 ? nil : milliseconds,
-            )
-            let actual = try #require(frames)
-            if milliseconds != 0 {
-                #expect(actual == milliseconds * 48)
-            }
-            print("Live buffer: requestedMs=\(milliseconds) actualFrames=\(actual)")
-            try await Task.sleep(for: .milliseconds(750))
-        }
     }
 }

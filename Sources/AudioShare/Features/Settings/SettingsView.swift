@@ -40,17 +40,15 @@ struct SettingsView: View {
                             ),
                             in: Double(PlaybackBuffer.range.lowerBound) ... Double(PlaybackBuffer.range.upperBound),
                             step: Double(PlaybackBuffer.step),
-                            onEditingChanged: { editing in
-                                if !editing {
-                                    self.appState.applyPlaybackBuffer()
-                                }
-                            },
                         )
                         .accessibilityLabel("播放缓冲毫秒")
                         .accessibilityIdentifier("playbackBufferSlider")
-                        Text("调整将实时生效，低于 Android 7 的设备将在下一次共享时生效。")
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if self.appState.hasPendingPlaybackBufferChange {
+                            Text("调整将在下一次共享时生效。")
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("pendingPlaybackBufferNotice")
+                        }
                     }
                     .font(.caption)
                     .padding(4)

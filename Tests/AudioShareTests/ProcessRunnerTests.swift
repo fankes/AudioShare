@@ -4,17 +4,6 @@ import Foundation
 import Testing
 
 struct ProcessRunnerTests {
-    @Test func `control input arrives intact and closed input fails without a signal`() async throws {
-        let process = try RunningProcess(
-            executable: URL(fileURLWithPath: "/bin/sh"),
-            arguments: ["-c", "IFS= read -r line; printf '%s\\n' \"$line\""], acceptsInput: true,
-        )
-        try process.writeInput(Data("BUFFER 1 80\n".utf8))
-        let result = try await process.wait()
-        #expect(result.stdout == "BUFFER 1 80\n")
-        #expect(throws: ProcessExecutionError.self) { try process.writeInput(Data("x\n".utf8)) }
-    }
-
     @Test func `drains both pipes beyond capacity`() async throws {
         let result = try await ProcessRunner.run(
             executable: URL(fileURLWithPath: "/bin/sh"),

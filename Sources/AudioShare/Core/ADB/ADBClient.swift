@@ -61,7 +61,6 @@ struct ADBClient: Sendable {
                 "shell", "app_process", "-Djava.class.path=\(remotePath)", "/data/local/tmp",
                 "io.github.fankes.audioshare.Main", socketName, token,
             ] + options),
-            acceptsInput: true,
         )
     }
 
