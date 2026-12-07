@@ -36,7 +36,6 @@ final class PCMTransport: @unchecked Sendable {
     private var diagnosticBytes = Data()
     private var submittedFrames: UInt64 = 0
     private var writtenFrames: UInt64 = 0
-    private var lastWriteAcknowledgementTime: TimeInterval?
     private var sending = false
     private var ready = false
     private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
@@ -119,9 +118,7 @@ final class PCMTransport: @unchecked Sendable {
         guard !data.isEmpty else { return }
         let result: Int = self.lock.withLock {
             guard !self.mailbox.closed else { return 0 }
-            guard data.count % AudioProtocol.bytesPerFrame == 0,
-                  self.mailbox.bytes + data.count <= AudioProtocol.maximumPendingBytes
-            else {
+            guard data.count % AudioProtocol.bytesPerFrame == 0 else {
                 self.mailbox.closed = true
                 return -1
             }
@@ -136,7 +133,7 @@ final class PCMTransport: @unchecked Sendable {
         }
         if result < 0 {
             self.queue.async {
-                self.fail("音频发送积压，设备或连接速度不足，请重新连接", reason: 1, incomingBytes: data.count)
+                self.fail("音频数据包含不完整的采样帧", reason: 1, incomingBytes: data.count)
             }
         } else if result > 0 {
             self.queue.async { self.pump() }
@@ -254,21 +251,14 @@ private extension PCMTransport {
     }
 
     private func receiveRecord(_ data: Data) {
-        if data.prefix(4) == Data("ASP1".utf8) {
-            let frames = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self).littleEndian }
-            guard frames >= self.writtenFrames, frames <= self.submittedFrames else {
-                let progress = "invalidProgressFrames=\(frames) previousFrames=\(self.writtenFrames)"
-                Self.logger.error("\(progress, privacy: .public)")
-                self.fail("播放进度异常，请重新连接", reason: 2)
-                return
-            }
-            self.writtenFrames = frames
-            self.lastWriteAcknowledgementTime = ProcessInfo.processInfo.systemUptime
-            self.pump()
-        } else if let feedback = PlaybackFeedback(data: data) {
+        if let feedback = PlaybackFeedback(data: data) {
+            self.writtenFrames = feedback.writtenFrames
             self.onFeedback(feedback)
             self.diagnostics.record(
-                feedback: feedback, unwrittenFrames: self.submittedFrames - self.writtenFrames,
+                feedback: feedback, unwrittenFrames: self.submittedFrames - min(
+                    self.writtenFrames,
+                    self.submittedFrames,
+                ),
             )
             let now = ProcessInfo.processInfo.systemUptime
             if now - self.lastDiagnosticTime >= 5 {
@@ -283,11 +273,9 @@ private extension PCMTransport {
 
     private func pump() {
         guard self.ready, !self.isClosed, !self.sending, let connection = self.connection else { return }
-        let available = AudioProtocol.maximumUnwrittenFrames - (self.submittedFrames - self.writtenFrames)
         let chunk: Chunk? = self.lock.withLock {
             self.mailbox.pumping = false
-            guard !self.mailbox.closed, let first = self.mailbox.chunks.first,
-                  UInt64(first.data.count / AudioProtocol.bytesPerFrame) <= available else { return nil }
+            guard !self.mailbox.closed, !self.mailbox.chunks.isEmpty else { return nil }
             let chunk = self.mailbox.chunks.removeFirst()
             self.mailbox.bytes -= chunk.data.count
             return chunk
@@ -322,10 +310,9 @@ private extension PCMTransport {
                 self.mailbox.chunks.last?.captureAgeMilliseconds ?? -1,
             )
         }
-        let feedbackAge = self.lastWriteAcknowledgementTime.map { (now - $0) * 1000 } ?? -1
         let snapshot = "transportFailure=\(reason) incomingBytes=\(incomingBytes) pendingBytes=\(pendingBytes) "
             + "submittedFrames=\(self.submittedFrames) writtenFrames=\(self.writtenFrames) "
-            + "writeAckAgeMs=\(feedbackAge) sending=\(self.sending ? 1 : 0) "
+            + "sending=\(self.sending ? 1 : 0) "
             + "oldestPendingMs=\(oldestAge) pendingCaptureAgeMs=\(captureAge)"
         Self.logger.error("\(snapshot, privacy: .public)")
         self.finish(error: SharingError(message))

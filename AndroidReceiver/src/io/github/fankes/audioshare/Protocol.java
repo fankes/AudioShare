@@ -55,15 +55,6 @@ final class Protocol {
         }
     }
 
-    static byte[] progress(long writtenFrames) {
-        return ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
-                .put(new byte[] {'A', 'S', 'P', '1'})
-                .putInt(0)
-                .putLong(writtenFrames)
-                .array();
-    }
-
-    // ASD1 diagnostics and ASP1 write acknowledgements share fixed-size reverse records.
     static byte[] feedback(int bufferFrames, long writtenFrames, long trackQueuedFrames,
             int underruns, int performanceMode, int outputPendingMs, int routedDeviceType,
             long writePeakMicroseconds) {

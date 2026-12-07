@@ -229,18 +229,22 @@ struct SharingSwitchTests {
         await fixture.state.shutdown()
     }
 
-    @Test func `polling disconnect keeps its notice when cleanup fails`() async throws {
+    @Test(arguments: [AppState.DeviceRefreshSource.polling, .manual])
+    func `missing device listing does not stop an active session`(source: AppState.DeviceRefreshSource) async throws {
         let fixture = Fixture()
         defer { fixture.removeDefaults() }
         try await fixture.startFirst()
-        fixture.sessions[0].stopErrors = ["private cleanup diagnostics"]
         fixture.listing = []
 
-        fixture.state.refreshDevices(source: .polling)
-        try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
+        fixture.state.refreshDevices(source: source)
+        try await self.waitUntil { !fixture.state.isRefreshing }
 
-        #expect(fixture.state.sharingError == "连接丢失，请重新连接")
-        #expect(fixture.state.sharingStatus.isEmpty)
+        #expect(fixture.state.devices.isEmpty)
+        #expect(fixture.state.isStreaming)
+        #expect(fixture.state.activeDeviceID == fixture.first.id)
+        #expect(fixture.state.displayedDevices == [fixture.first])
+        #expect(fixture.state.sharingError == nil)
+        #expect(fixture.log == ["check", "start first", "check"])
         await fixture.state.shutdown()
     }
 

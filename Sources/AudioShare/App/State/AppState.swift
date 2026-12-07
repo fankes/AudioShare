@@ -156,7 +156,6 @@ final class AppState {
         self.isRefreshing = true
         self.listQueryVersion += 1
         let version = self.listQueryVersion
-        let sessionID = self.session?.id
         self.refreshTask = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -175,7 +174,7 @@ final class AppState {
                 }
                 let devices = try await self.deviceLoader(ADBClient(executable: executable))
                 try Task.checkCancellation()
-                self.updateRefreshedDevices(devices, version: version, sessionID: sessionID)
+                self.publishDevices(devices, version: version)
             } catch is CancellationError {
                 return
             } catch {
@@ -191,16 +190,6 @@ final class AppState {
         self.sharingError = nil
         if !self.isSharing {
             self.sharingStatus = ""
-        }
-    }
-
-    private func updateRefreshedDevices(_ devices: [ADBDevice], version: Int, sessionID: UUID?) {
-        guard self.publishDevices(devices, version: version), self.session?.id == sessionID,
-              let activeID = self.activeDeviceID, !self.isStopping, self.request == nil else { return }
-        if !devices.contains(where: { $0.id == activeID && $0.isAvailable }) {
-            let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
-            logger.error("deviceUnavailable=1")
-            self.sessionFailed(id: sessionID, message: "设备已断开")
         }
     }
 
