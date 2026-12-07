@@ -4,11 +4,15 @@ struct DevicesView: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        let error = self.appState.sharingError ?? self.appState.deviceError
+        let status = self.appState.sharingStatus.isEmpty ? "Android 设备" : self.appState.sharingStatus
+
         VStack(spacing: 10) {
             HStack {
-                Text(self.appState.sharingStatus.isEmpty ? "Android 设备" : self.appState.sharingStatus)
+                Text(error ?? status)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(error == nil ? Color.secondary : Color.red)
+                    .lineLimit(1)
                 Spacer()
                 Button { self.appState.refreshDevices() } label: {
                     Image(systemName: "arrow.clockwise")
@@ -21,19 +25,11 @@ struct DevicesView: View {
             if self.appState.isManualRefreshing, self.appState.displayedDevices.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if self.appState.displayedDevices.isEmpty, self.appState.deviceError == nil {
-                VStack(spacing: 10) {
-                    if let error = self.appState.sharingError {
-                        self.errorMessage(error)
-                    }
-                    self.emptyState
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                self.emptyState
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
-                        if let error = self.appState.sharingError ?? self.appState.deviceError {
-                            self.errorMessage(error)
-                        }
                         ForEach(self.appState.displayedDevices) { device in
                             self.deviceRow(device)
                         }
@@ -89,13 +85,5 @@ struct DevicesView: View {
                 DeviceSharingBorder()
             }
         }
-    }
-
-    private func errorMessage(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.red)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
