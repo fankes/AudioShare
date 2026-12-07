@@ -3,9 +3,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    @State private var playbackBufferDraft: Double?
 
     var body: some View {
         @Bindable var appState = self.appState
+        let displayedBuffer = self.playbackBufferDraft ?? Double(self.appState.playbackBufferMilliseconds)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -24,7 +26,7 @@ struct SettingsView: View {
                 GroupBox("播放缓冲") {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("\(self.appState.playbackBufferMilliseconds) ms")
+                            Text("\(Int(displayedBuffer)) ms")
                                 .monospacedDigit()
                             Spacer()
                             if self.appState.playbackBufferMilliseconds != PlaybackBuffer.defaultMilliseconds {
@@ -35,11 +37,25 @@ struct SettingsView: View {
                         }
                         Slider(
                             value: Binding(
-                                get: { Double(self.appState.playbackBufferMilliseconds) },
-                                set: { self.appState.playbackBufferMilliseconds = Int($0) },
+                                get: { self.playbackBufferDraft ?? Double(self.appState.playbackBufferMilliseconds) },
+                                set: { value in
+                                    if self.playbackBufferDraft != nil {
+                                        self.playbackBufferDraft = value
+                                    } else {
+                                        self.appState.playbackBufferMilliseconds = Int(value)
+                                    }
+                                },
                             ),
                             in: Double(PlaybackBuffer.range.lowerBound) ... Double(PlaybackBuffer.range.upperBound),
                             step: Double(PlaybackBuffer.step),
+                            onEditingChanged: { editing in
+                                if editing {
+                                    self.playbackBufferDraft = Double(self.appState.playbackBufferMilliseconds)
+                                } else if let value = self.playbackBufferDraft {
+                                    self.appState.playbackBufferMilliseconds = Int(value)
+                                    self.playbackBufferDraft = nil
+                                }
+                            },
                         )
                         .accessibilityLabel("播放缓冲毫秒")
                         .accessibilityIdentifier("playbackBufferSlider")
