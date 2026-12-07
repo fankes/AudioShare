@@ -15,6 +15,7 @@ final class SharingSession: SharingSessionProtocol {
     let device: ADBDevice
     private let adb: ADBClient
     private let playbackBufferMilliseconds: Int?
+    private let boostSchedulingPriority: Bool
     private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var socketName: String {
         "audioshare_\(self.token)"
@@ -28,6 +29,7 @@ final class SharingSession: SharingSessionProtocol {
     private var capture: SystemAudioCapture?
     private var receiver: RunningProcess?
     private var receiverMonitor: Task<Void, Never>?
+    private var schedulingTask: Task<Void, Never>?
     private var remoteFileAttempted = false
     private var reverseAttempted = false
     private var cleanupTask: Task<[String], Never>?
@@ -36,11 +38,13 @@ final class SharingSession: SharingSessionProtocol {
 
     init(
         device: ADBDevice, adb: ADBClient, playbackBufferMilliseconds: Int? = nil,
+        boostSchedulingPriority: Bool = false,
         onFailure: @escaping @MainActor @Sendable (String) -> Void,
     ) {
         self.device = device
         self.adb = adb
         self.playbackBufferMilliseconds = playbackBufferMilliseconds
+        self.boostSchedulingPriority = boostSchedulingPriority
         self.onFailure = onFailure
     }
 
@@ -86,6 +90,7 @@ final class SharingSession: SharingSessionProtocol {
         self.monitorReceiver(receiver)
         try await transport.authenticate(token: self.token)
         try Task.checkCancellation()
+        self.boostSchedulingIfEnabled(receiver)
         onStage("正在启动系统音频采集…")
         try await capture.start(filter: filter, transport: transport)
         try Task.checkCancellation()
@@ -96,11 +101,13 @@ final class SharingSession: SharingSessionProtocol {
             return await task.value
         }
         self.stopping = true
+        self.schedulingTask?.cancel()
         self.transport?.close()
         self.transport = nil
         let task = Task { @MainActor in
             var errors: [String] = []
             await self.capture?.stop()
+            await self.schedulingTask?.value
             self.capture = nil
             if let receiver = self.receiver {
                 // EOF normally ends the remote receiver; the identity-checked kill is a fallback.
@@ -141,6 +148,15 @@ final class SharingSession: SharingSessionProtocol {
         }
         self.cleanupTask = task
         return await task.value
+    }
+
+    private func boostSchedulingIfEnabled(_ receiver: RunningProcess) {
+        guard self.boostSchedulingPriority, let pid = Self.receiverPID(from: receiver.outputSnapshot()) else { return }
+        self.schedulingTask = Task {
+            await self.adb.boostReceiverScheduling(
+                serial: self.device.serial, pid: pid, remotePath: self.remotePath,
+            )
+        }
     }
 
     private func monitorReceiver(_ receiver: RunningProcess) {

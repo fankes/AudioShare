@@ -64,6 +64,15 @@ struct ADBClient: Sendable {
         )
     }
 
+    func boostReceiverScheduling(serial: String, pid: Int32, remotePath: String) async {
+        guard pid > 1, !Task.isCancelled else { return }
+        let path = "'-Djava.class.path=" + remotePath.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let command = "if [ -r /proc/\(pid)/cmdline ] && "
+            + "tr '\\000' '\\n' < /proc/\(pid)/cmdline | grep -F -x -q -- \(path); "
+            + "then printf '%s\\n' \(pid) > /dev/cpuctl/top-app/cgroup.procs; fi"
+        _ = try? await self.run(serial: serial, arguments: ["shell", "su", "-c", command], timeout: 3)
+    }
+
     private func arguments(serial: String, arguments: [String]) -> [String] {
         guard arguments.first == "shell" else { return ["-s", serial] + arguments }
         // A single shell argument is a script; multiple arguments are an executable and its literal arguments.

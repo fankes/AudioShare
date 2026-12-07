@@ -70,6 +70,19 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
+                GroupBox("高级选项") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("提升调度优先级 (需 Root)", isOn: $appState.boostSchedulingPriority)
+                            .toggleStyle(.checkbox)
+                            .accessibilityIdentifier("boostSchedulingPriorityToggle")
+                        Text("尝试将 Android 接收端加入 CPU 高优先级调度组，不改变绑核范围（可能和已安装的第三方调度不兼容）。失败时静默使用普通模式，调整将在下一次共享时生效。")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption)
+                    .padding(4)
+                }
+
                 GroupBox("ADB") {
                     HStack {
                         Text(self.appState.resolvedADBPath ?? "未找到 adb")

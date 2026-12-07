@@ -120,6 +120,31 @@ struct ADBTests {
         #expect(result.stdout.hasSuffix("socket\ntoken\n90\n"))
     }
 
+    @Test(arguments: [0, 1])
+    func `scheduling boost is isolated from receiver launch and ignores root failure`(status: Int) async throws {
+        let directory = try self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = try self.script(in: directory, content: """
+        #!/bin/sh
+        [ "$1" = '-s' ] && [ "$2" = 'test' ] && [ "$3" = 'shell' ] || exit 2
+        exec /bin/sh -c 'su() { printf "%s\\n" "$@" > "\(directory.path)/root-arguments"; return \(status); }; app_process() { printf "receiver started"; }; eval "$1"' sh "$4"
+        """)
+        let client = ADBClient(executable: executable)
+        await client.boostReceiverScheduling(serial: "test", pid: 1234, remotePath: "/data/local/tmp/a ' b.jar")
+        let arguments = try String(contentsOf: directory.appendingPathComponent("root-arguments"), encoding: .utf8)
+        #expect(arguments.hasPrefix("-c\nif [ -r /proc/1234/cmdline ]"))
+        #expect(arguments.contains("grep -F -x -q -- '-Djava.class.path=/data/local/tmp/a '\\'' b.jar'"))
+        #expect(arguments.contains("printf '%s\\n' 1234 > /dev/cpuctl/top-app/cgroup.procs"))
+        let receiver = try client.launchReceiver(
+            serial: "test", remotePath: "test.jar", socketName: "socket", token: "token",
+        )
+        let result = try await receiver.wait()
+        #expect(result.status == 0)
+        #expect(result.stdout == "receiver started")
+        #expect(try String(contentsOf: directory.appendingPathComponent("root-arguments"), encoding: .utf8) ==
+            arguments)
+    }
+
     private func temporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

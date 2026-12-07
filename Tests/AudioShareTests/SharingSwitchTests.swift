@@ -4,6 +4,26 @@ import Testing
 
 @MainActor
 struct SharingSwitchTests {
+    @Test func `scheduling edits apply only to subsequent sessions`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.state.boostSchedulingPriority = true
+        #expect(fixture.schedulingRequests == [false])
+        #expect(fixture.state.isStreaming)
+        #expect(fixture.log == ["check", "start first"])
+        fixture.state.startSharing(with: fixture.second)
+        try await self.waitUntil { fixture.state.isStreaming && fixture.state.activeDeviceID == "second" }
+        #expect(fixture.schedulingRequests == [false, true])
+        fixture.state.boostSchedulingPriority = false
+        #expect(fixture.schedulingRequests == [false, true])
+        fixture.state.stopSharing()
+        try await self.waitUntil { !fixture.state.isSharing }
+        try await fixture.startFirst()
+        #expect(fixture.schedulingRequests == [false, true, false])
+        await fixture.state.shutdown()
+    }
+
     @Test func `buffer edits before sharing are saved without a pending notice`() async throws {
         let fixture = Fixture()
         defer { fixture.removeDefaults() }
@@ -675,6 +695,7 @@ struct SharingSwitchTests {
         var log: [String] = []
         var sessions: [Session] = []
         var bufferRequests: [Int?] = []
+        var schedulingRequests: [Bool] = []
         var listing: [ADBDevice] = []
         var checkError: SharingError?
         var nextCheckGate: Gate?
@@ -694,8 +715,9 @@ struct SharingSwitchTests {
                 }
                 return result
             },
-            sessionFactory: { [self] device, _, bufferMilliseconds, onFailure in
+            sessionFactory: { [self] device, _, bufferMilliseconds, boostSchedulingPriority, onFailure in
                 self.bufferRequests.append(bufferMilliseconds)
+                self.schedulingRequests.append(boostSchedulingPriority)
                 let session = Session(device: device, onFailure: onFailure) { self.log.append($0) }
                 session.startGate = self.nextStartGate
                 self.nextStartGate = nil

@@ -41,7 +41,7 @@ final class AppState {
 
     typealias DeviceLoader = @MainActor @Sendable (ADBClient) async throws -> [ADBDevice]
     typealias SessionFactory = @MainActor (
-        ADBDevice, ADBClient, Int?, @escaping @MainActor @Sendable (String) -> Void,
+        ADBDevice, ADBClient, Int?, Bool, @escaping @MainActor @Sendable (String) -> Void,
     ) -> any SharingSessionProtocol
 
     var page = Page.devices
@@ -57,6 +57,10 @@ final class AppState {
     var isStreaming = false
     var adbPath: String {
         didSet { self.defaults.set(self.adbPath, forKey: "adbPath") }
+    }
+
+    var boostSchedulingPriority: Bool {
+        didSet { self.defaults.set(self.boostSchedulingPriority, forKey: "boostSchedulingPriority") }
     }
 
     var sharingPlaybackBufferMilliseconds: Int?
@@ -219,13 +223,17 @@ final class AppState {
         defaults: UserDefaults = .standard,
         deviceLoader: @escaping DeviceLoader = { try await $0.devices() },
         sessionFactory: @escaping SessionFactory = {
-            SharingSession(device: $0, adb: $1, playbackBufferMilliseconds: $2, onFailure: $3)
+            SharingSession(
+                device: $0, adb: $1, playbackBufferMilliseconds: $2,
+                boostSchedulingPriority: $3, onFailure: $4,
+            )
         },
     ) {
         self.defaults = defaults
         self.deviceLoader = deviceLoader
         self.sessionFactory = sessionFactory
         self.adbPath = defaults.string(forKey: "adbPath") ?? ""
+        self.boostSchedulingPriority = defaults.bool(forKey: "boostSchedulingPriority")
         self.playbackBufferMilliseconds = PlaybackBuffer.normalized(
             defaults.object(forKey: "playbackBufferMilliseconds") as? Int ?? PlaybackBuffer.defaultMilliseconds,
         )

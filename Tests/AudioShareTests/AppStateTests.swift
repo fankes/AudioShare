@@ -226,6 +226,17 @@ struct AppStateTests {
         #expect(AppState(defaults: defaults).playbackBufferMilliseconds == 160)
     }
 
+    @Test func `scheduling boost defaults off and persists changes`() throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        #expect(!state.boostSchedulingPriority)
+        state.boostSchedulingPriority = true
+        #expect(AppState(defaults: defaults).boostSchedulingPriority)
+        state.boostSchedulingPriority = false
+        #expect(!AppState(defaults: defaults).boostSchedulingPriority)
+    }
+
     @Test func `invalid saved playback buffer is bounded on load`() throws {
         let suite = "AudioShare.BufferTests.\(UUID().uuidString)"
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }

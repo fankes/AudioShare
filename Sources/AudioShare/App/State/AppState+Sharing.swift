@@ -119,11 +119,12 @@ extension AppState {
         let token = UUID()
         self.sessionCallbackID = token
         self.sharingPlaybackBufferMilliseconds = self.playbackBufferMilliseconds
-        let session = self
-            .sessionFactory(device, adb, self.requestedPlaybackBufferMilliseconds) { [weak self] message in
-                guard let self, self.sessionCallbackID == token else { return }
-                self.sessionFailed(id: self.session?.id, message: message)
-            }
+        let session = self.sessionFactory(
+            device, adb, self.requestedPlaybackBufferMilliseconds, self.boostSchedulingPriority,
+        ) { [weak self] message in
+            guard let self, self.sessionCallbackID == token else { return }
+            self.sessionFailed(id: self.session?.id, message: message)
+        }
         self.session = session
         self.stoppedByUser = false
         self.listQueryVersion += 1
