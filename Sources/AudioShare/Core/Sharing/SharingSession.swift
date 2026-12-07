@@ -6,6 +6,7 @@ protocol SharingSessionProtocol: AnyObject {
     var device: ADBDevice { get }
     func start(onStage: (String) -> Void) async throws
     func stop() async -> [String]
+    func updatePlaybackBuffer(milliseconds: Int?) async throws -> Int?
 }
 
 @MainActor
@@ -13,6 +14,7 @@ final class SharingSession: SharingSessionProtocol {
     let id = UUID()
     let device: ADBDevice
     private let adb: ADBClient
+    private let playbackBufferMilliseconds: Int?
     private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var socketName: String {
         "audioshare_\(self.token)"
@@ -30,11 +32,16 @@ final class SharingSession: SharingSessionProtocol {
     private var reverseAttempted = false
     private var cleanupTask: Task<[String], Never>?
     private var stopping = false
+    private var bufferSequence: Int32 = 0
     private let onFailure: @MainActor @Sendable (String) -> Void
 
-    init(device: ADBDevice, adb: ADBClient, onFailure: @escaping @MainActor @Sendable (String) -> Void) {
+    init(
+        device: ADBDevice, adb: ADBClient, playbackBufferMilliseconds: Int? = nil,
+        onFailure: @escaping @MainActor @Sendable (String) -> Void,
+    ) {
         self.device = device
         self.adb = adb
+        self.playbackBufferMilliseconds = playbackBufferMilliseconds
         self.onFailure = onFailure
     }
 
@@ -74,6 +81,7 @@ final class SharingSession: SharingSessionProtocol {
         onStage("正在启动 Android 播放器…")
         let receiver = try self.adb.launchReceiver(
             serial: self.device.serial, remotePath: self.remotePath, socketName: self.socketName, token: self.token,
+            playbackBufferMilliseconds: self.playbackBufferMilliseconds,
         )
         self.receiver = receiver
         self.receiverMonitor = Task { [weak self] in
@@ -91,6 +99,16 @@ final class SharingSession: SharingSessionProtocol {
         onStage("正在启动系统音频采集…")
         try await capture.start(filter: filter, transport: transport)
         try Task.checkCancellation()
+    }
+
+    func updatePlaybackBuffer(milliseconds: Int?) async throws -> Int? {
+        guard !self.stopping, let receiver = self.receiver else {
+            throw SharingError("当前播放器不可用")
+        }
+        self.bufferSequence = self.bufferSequence == .max ? 1 : self.bufferSequence + 1
+        return try await PlaybackBufferControl.apply(
+            to: receiver, sequence: self.bufferSequence, milliseconds: milliseconds,
+        )
     }
 
     func stop() async -> [String] {

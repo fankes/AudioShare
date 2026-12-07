@@ -19,7 +19,10 @@ public final class ProtocolTest {
         emptyPcmDoesNotWrite();
         rejectsTruncatedFrames();
         propagatesSinkFailure();
-        System.out.println("ProtocolTest: all 7 test groups passed");
+        feedbackHasExactLittleEndianLayout();
+        feedbackPreservesUnknownValues();
+        rawPcmWithFeedbackMagicIsNotFramed();
+        System.out.println("ProtocolTest: all 10 test groups passed");
     }
 
     private static void fragmentedHeaderPreservesPcm() throws IOException {
@@ -117,6 +120,46 @@ public final class ProtocolTest {
         } catch (IOException expected) {
             assert expected == failure : "Sink error was replaced";
         }
+    }
+
+    private static void feedbackHasExactLittleEndianLayout() {
+        byte[] feedback = Protocol.feedback(0x12345678, 0x0102030405060708L,
+                0x1112131415161718L, 0x21222324, 0x31323334, -2, 0x41424344,
+                0x5152535455565758L);
+
+        byte[] expected = {
+                0x41, 0x53, 0x44, 0x31, 0x78, 0x56, 0x34, 0x12,
+                0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+                0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+                0x24, 0x23, 0x22, 0x21, 0x34, 0x33, 0x32, 0x31,
+                (byte) 0xfe, (byte) 0xff, (byte) 0xff, (byte) 0xff,
+                0x44, 0x43, 0x42, 0x41, 0x58, 0x57, 0x56, 0x55,
+                0x54, 0x53, 0x52, 0x51
+        };
+        assert Arrays.equals(feedback, expected) : "Feedback layout differs from ASD1";
+    }
+
+    private static void feedbackPreservesUnknownValues() {
+        byte[] feedback = Protocol.feedback(0, 0, 0, -1, -1, -1, 0, 0);
+
+        assert feedback.length == 48;
+        for (int index = 4; index < 48; index++) {
+            assert feedback[index] == (index >= 24 && index < 36 ? (byte) 0xff : 0)
+                    : "Incorrect unknown/default byte at " + index;
+        }
+    }
+
+    private static void rawPcmWithFeedbackMagicIsNotFramed() throws IOException {
+        byte[] pcm = Protocol.feedback(1920, 123456789, 1920, -1, -1, -1, 0, 42);
+        byte[] stream = Arrays.copyOf(HEADER, HEADER.length + pcm.length);
+        System.arraycopy(pcm, 0, stream, HEADER.length, pcm.length);
+        ByteArrayOutputStream received = new ByteArrayOutputStream();
+        FragmentedInput input = new FragmentedInput(stream, 3);
+
+        Protocol.readHeader(input);
+        Protocol.pump(input, (buffer, length) -> received.write(buffer, 0, length));
+
+        assert Arrays.equals(received.toByteArray(), pcm) : "Raw PCM was treated as packets";
     }
 
     private static final class FragmentedInput extends ByteArrayInputStream {

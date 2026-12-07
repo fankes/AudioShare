@@ -4,6 +4,59 @@ import Testing
 
 @MainActor
 struct SharingSwitchTests {
+    @Test func `buffer changes apply after commit without restarting active session`() async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        #expect(fixture.bufferRequests.count == 1)
+        #expect(fixture.bufferRequests[0] == 160)
+
+        fixture.state.playbackBufferMilliseconds = 80
+        fixture.state.applyPlaybackBuffer()
+        try await self.waitUntil { fixture.sessions[0].updates.count == 1 }
+        #expect(fixture.sessions[0].updates[0] == 80)
+        fixture.state.playbackBufferMilliseconds = 120
+        #expect(fixture.sessions[0].updates.count == 1)
+        fixture.state.applyPlaybackBuffer()
+        try await self.waitUntil { fixture.sessions[0].updates.count == 2 }
+        #expect(fixture.sessions[0].updates[1] == 120)
+        fixture.state.restorePlaybackBuffer()
+        try await self.waitUntil { fixture.sessions[0].updates.count == 3 }
+        #expect(fixture.sessions[0].updates[2] == 160)
+        #expect(fixture.sessions.count == 1)
+        #expect(fixture.log == ["check", "start first"])
+        fixture.state.startSharing(with: fixture.second)
+        try await self.waitUntil { fixture.state.isStreaming && fixture.state.activeDeviceID == "second" }
+        #expect(fixture.bufferRequests.count == 2)
+        #expect(fixture.bufferRequests[1] == 160)
+        await fixture.state.shutdown()
+    }
+
+    @Test func `buffer control failure does not terminate audio and stale reply cannot update replacement`(
+    ) async throws {
+        let fixture = Fixture()
+        defer { fixture.removeDefaults() }
+        try await fixture.startFirst()
+        fixture.sessions[0].updateError = true
+        fixture.state.applyPlaybackBuffer()
+        await fixture.state.bufferUpdateTask?.value
+        #expect(fixture.state.isStreaming)
+        #expect(fixture.state.sharingError == nil)
+
+        fixture.sessions[0].updateError = false
+        let gate = Gate()
+        fixture.sessions[0].updateGate = gate
+        fixture.state.applyPlaybackBuffer()
+        try await self.waitUntil { gate.isWaiting }
+        fixture.state.startSharing(with: fixture.second)
+        try await self.waitUntil { fixture.state.isStreaming && fixture.state.activeDeviceID == "second" }
+        gate.open()
+        await Task.yield()
+        #expect(fixture.state.activeDeviceID == "second")
+        #expect(fixture.sessions[1].updates.isEmpty)
+        await fixture.state.shutdown()
+    }
+
     @Test func `fresh check precedes complete cleanup and target startup`() async throws {
         let fixture = Fixture()
         defer { fixture.removeDefaults() }
@@ -513,6 +566,18 @@ struct SharingSwitchTests {
         var startError = false
         var stopErrors: [String] = []
         var startupWasCancelled = false
+        var updates: [Int?] = []
+        var updateGate: Gate?
+        var updateError = false
+
+        func updatePlaybackBuffer(milliseconds: Int?) async throws -> Int? {
+            self.updates.append(milliseconds)
+            await self.updateGate?.wait()
+            if self.updateError {
+                throw SharingError("private control error")
+            }
+            return (milliseconds ?? 160) * 48
+        }
 
         init(device: ADBDevice, onFailure: @escaping @MainActor @Sendable (String) -> Void,
              record: @escaping (String) -> Void)
@@ -549,6 +614,7 @@ struct SharingSwitchTests {
         let suite = "AudioShare.SharingTests.\(UUID().uuidString)"
         var log: [String] = []
         var sessions: [Session] = []
+        var bufferRequests: [Int?] = []
         var listing: [ADBDevice] = []
         var checkError: SharingError?
         var nextCheckGate: Gate?
@@ -568,7 +634,8 @@ struct SharingSwitchTests {
                 }
                 return result
             },
-            sessionFactory: { [self] device, _, onFailure in
+            sessionFactory: { [self] device, _, bufferMilliseconds, onFailure in
+                self.bufferRequests.append(bufferMilliseconds)
                 let session = Session(device: device, onFailure: onFailure) { self.log.append($0) }
                 session.startGate = self.nextStartGate
                 self.nextStartGate = nil

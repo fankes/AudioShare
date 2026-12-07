@@ -52,13 +52,16 @@ struct ADBClient: Sendable {
         remotePath: String,
         socketName: String,
         token: String,
+        playbackBufferMilliseconds: Int? = nil,
     ) throws -> RunningProcess {
-        try RunningProcess(
+        let options = playbackBufferMilliseconds.map { [String(PlaybackBuffer.normalized($0))] } ?? []
+        return try RunningProcess(
             executable: self.executable,
             arguments: self.arguments(serial: serial, arguments: [
                 "shell", "app_process", "-Djava.class.path=\(remotePath)", "/data/local/tmp",
                 "io.github.fankes.audioshare.Main", socketName, token,
-            ]),
+            ] + options),
+            acceptsInput: true,
         )
     }
 

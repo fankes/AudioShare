@@ -31,8 +31,8 @@ enum ProcessRunner {
 final class RunningProcess: Sendable {
     private let bridge: ProcessBridge
 
-    init(executable: URL, arguments: [String]) throws {
-        self.bridge = ProcessBridge(executable: executable, arguments: arguments)
+    init(executable: URL, arguments: [String], acceptsInput: Bool = false) throws {
+        self.bridge = ProcessBridge(executable: executable, arguments: arguments, acceptsInput: acceptsInput)
         try self.bridge.start()
     }
 
@@ -49,6 +49,10 @@ final class RunningProcess: Sendable {
     func stop() async {
         self.bridge.requestStop(reason: nil)
         _ = try? await self.wait()
+    }
+
+    func writeInput(_ data: Data) throws {
+        try self.bridge.writeInput(data)
     }
 
     func outputSnapshot() -> String {
@@ -74,6 +78,7 @@ private final class ProcessBridge: @unchecked Sendable {
     private let process = Process()
     private let stdoutPipe = Pipe()
     private let stderrPipe = Pipe()
+    private let inputPipe: Pipe?
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "AudioShare.ProcessOutput")
     private var stdout = Data()
@@ -86,10 +91,11 @@ private final class ProcessBridge: @unchecked Sendable {
     private var stopping = false
     private var timeoutWork: DispatchWorkItem?
 
-    init(executable: URL, arguments: [String]) {
+    init(executable: URL, arguments: [String], acceptsInput: Bool) {
+        self.inputPipe = acceptsInput ? Pipe() : nil
         self.process.executableURL = executable
         self.process.arguments = arguments
-        self.process.standardInput = FileHandle.nullDevice
+        self.process.standardInput = self.inputPipe?.fileHandleForReading ?? FileHandle.nullDevice
         self.process.standardOutput = self.stdoutPipe
         self.process.standardError = self.stderrPipe
     }
@@ -101,6 +107,10 @@ private final class ProcessBridge: @unchecked Sendable {
         do {
             // Reader setup and exit handling are serialized even when the process exits immediately.
             try self.queue.sync {
+                if let descriptor = self.inputPipe?.fileHandleForWriting.fileDescriptor {
+                    _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+                    _ = fcntl(descriptor, F_SETNOSIGPIPE, 1)
+                }
                 try self.process.run()
                 self.stdoutSource = self.makeReader(self.stdoutPipe.fileHandleForReading.fileDescriptor, stderr: false)
                 self.stderrSource = self.makeReader(self.stderrPipe.fileHandleForReading.fileDescriptor, stderr: true)
@@ -148,6 +158,20 @@ private final class ProcessBridge: @unchecked Sendable {
                     }
                 }
                 return
+            }
+        }
+    }
+
+    func writeInput(_ data: Data) throws {
+        try self.queue.sync {
+            guard let inputPipe = self.inputPipe, self.process.isRunning, data.count <= 128 else {
+                throw ProcessExecutionError(message: "播放器控制通道不可用")
+            }
+            let count = data.withUnsafeBytes {
+                Darwin.write(inputPipe.fileHandleForWriting.fileDescriptor, $0.baseAddress, $0.count)
+            }
+            guard count == data.count else {
+                throw ProcessExecutionError(message: "播放器控制通道繁忙")
             }
         }
     }
@@ -209,6 +233,8 @@ private final class ProcessBridge: @unchecked Sendable {
         self.stderrSource?.cancel()
         self.stdoutSource = nil
         self.stderrSource = nil
+        try? self.inputPipe?.fileHandleForWriting.close()
+        try? self.inputPipe?.fileHandleForReading.close()
         try? self.stdoutPipe.fileHandleForReading.close()
         try? self.stderrPipe.fileHandleForReading.close()
         self.process.terminationHandler = nil

@@ -24,6 +24,86 @@ struct TransportTests {
         #expect(try await client.receive(8) == Data([1, 2, 3, 4, 5, 6, 7, 8]))
     }
 
+    @Test func `fragmented playback telemetry does not alter continuous PCM`() async throws {
+        let (feedbacks, continuation) = AsyncStream<PlaybackFeedback>.makeStream()
+        let transport = PCMTransport(onFeedback: { continuation.yield($0) }, onFailure: { _ in })
+        defer { transport.close(); continuation.finish() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+        var telemetry = Data("ASD1".utf8)
+        telemetry.append(Data(repeating: 0, count: 44))
+        try await client.send(telemetry.prefix(7))
+        try await client.send(telemetry.dropFirst(7))
+        var iterator = feedbacks.makeAsyncIterator()
+        let feedback = try #require(await iterator.next())
+        #expect(feedback.writtenFrames == 0)
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        for index in 0 ..< 35 {
+            transport.enqueue(Data(repeating: UInt8(index), count: 3840))
+            try await clock.sleep(until: started + .milliseconds((index + 1) * 20))
+        }
+        for index in 0 ..< 35 {
+            #expect(try await client.receive(3840) == Data(repeating: UInt8(index), count: 3840))
+        }
+        try await client.send(Data(repeating: 0, count: 48))
+        transport.enqueue(Data([1, 2, 3, 4]))
+        #expect(try await client.receive(4) == Data([1, 2, 3, 4]))
+    }
+
+    @Test func `unwritten audio is bounded across socket and receiver instead of accumulating seconds`() async throws {
+        let (failures, continuation) = AsyncStream<String>.makeStream()
+        let transport = PCMTransport { continuation.yield($0) }
+        defer { transport.close(); continuation.finish() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+        for index in 0 ..< 50 {
+            transport.enqueue(Data(repeating: UInt8(index), count: 3840))
+            #expect(try await client.receive(3840) == Data(repeating: UInt8(index), count: 3840))
+        }
+        for _ in 0 ..< 13 {
+            transport.enqueue(Data(repeating: 100, count: 3840))
+        }
+        var iterator = failures.makeAsyncIterator()
+        #expect(await iterator.next() == "音频发送积压，设备或连接速度不足，请重新连接")
+    }
+
+    @Test func `written progress releases credit without dropping or reordering PCM`() async throws {
+        let transport = PCMTransport { _ in }
+        defer { transport.close() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+        for index in 0 ..< 50 {
+            transport.enqueue(Data(repeating: UInt8(index), count: 3840))
+            _ = try await client.receive(3840)
+        }
+        transport.enqueue(Data(repeating: 50, count: 3840))
+        transport.enqueue(Data(repeating: 51, count: 3840))
+        var feedback = Data("ASD1".utf8)
+        feedback.append(Data(repeating: 0, count: 4))
+        var written = UInt64(1920).littleEndian
+        withUnsafeBytes(of: &written) { feedback.append(contentsOf: $0) }
+        feedback.append(Data(repeating: 0, count: 32))
+        try await client.send(feedback)
+        #expect(try await client.receive(7680) == Data(repeating: 50, count: 3840) + Data(repeating: 51, count: 3840))
+    }
+
     @Test func `wrong token fails handshake`() async throws {
         let transport = PCMTransport { _ in }
         defer { transport.close() }

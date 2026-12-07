@@ -118,16 +118,18 @@ extension AppState {
         // The callback token is installed before startup; a late callback cannot target its replacement.
         let token = UUID()
         self.sessionCallbackID = token
-        let session = self.sessionFactory(device, adb) { [weak self] message in
-            guard let self, self.sessionCallbackID == token else { return }
-            self.sessionFailed(id: self.session?.id, message: message)
-        }
+        let session = self
+            .sessionFactory(device, adb, self.requestedPlaybackBufferMilliseconds) { [weak self] message in
+                guard let self, self.sessionCallbackID == token else { return }
+                self.sessionFailed(id: self.session?.id, message: message)
+            }
         self.session = session
         self.stoppedByUser = false
         self.listQueryVersion += 1
         self.activeDeviceID = device.id
         self.isStreaming = false
         self.sharingStatus = "正在连接…"
+        let startingBuffer = self.requestedPlaybackBufferMilliseconds
         self.startupTask = Task {
             defer {
                 self.startupTask = nil
@@ -142,6 +144,9 @@ extension AppState {
                 guard self.session?.id == session.id, !self.isStopping else { return }
                 self.isStreaming = true
                 self.sharingStatus = "正在共享系统音频"
+                if self.requestedPlaybackBufferMilliseconds != startingBuffer {
+                    self.applyPlaybackBuffer()
+                }
             } catch {
                 guard self.session?.id == session.id, !Task.isCancelled, !self.isStopping else { return }
                 Self.logger.error("启动共享失败：\(error.localizedDescription, privacy: .private)")
@@ -170,6 +175,8 @@ extension AppState {
         let switchingDevice = self.request != nil
         self.listQueryVersion += 1
         self.isStopping = true
+        self.bufferUpdateTask?.cancel()
+        self.bufferUpdateTask = nil
         self.sharingStatus = "正在停止…"
         self.startupTask?.cancel()
         await self.startupTask?.value

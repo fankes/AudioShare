@@ -104,6 +104,22 @@ struct ADBTests {
         #expect(devices == [ADBDevice(serial: "123", name: "Pixel 9", state: .device)])
     }
 
+    @Test func `manual playback buffer reaches receiver as a separate argument`() async throws {
+        let directory = try self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = try self.script(in: directory, content: """
+        #!/bin/sh
+        exec /bin/sh -c 'app_process() { printf "%s\\n" "$@"; }; eval "$1"' sh "$4"
+        """)
+        let receiver = try ADBClient(executable: executable).launchReceiver(
+            serial: "test", remotePath: "/data/local/tmp/test.jar", socketName: "socket", token: "token",
+            playbackBufferMilliseconds: 95,
+        )
+        let result = try await receiver.wait()
+        #expect(result.status == 0)
+        #expect(result.stdout.hasSuffix("socket\ntoken\n90\n"))
+    }
+
     private func temporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

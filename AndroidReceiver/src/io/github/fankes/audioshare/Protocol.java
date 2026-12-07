@@ -3,6 +3,8 @@ package io.github.fankes.audioshare;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 final class Protocol {
     static final int SAMPLE_RATE = 48000;
@@ -51,6 +53,23 @@ final class Protocol {
             remaining = available - complete;
             System.arraycopy(buffer, complete, buffer, 0, remaining);
         }
+    }
+
+    // ASD1 feedback is independent of the unframed PCM stream in the opposite direction.
+    static byte[] feedback(int bufferFrames, long writtenFrames, long trackQueuedFrames,
+            int underruns, int performanceMode, int outputPendingMs, int routedDeviceType,
+            long writePeakMicroseconds) {
+        return ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
+                .put(new byte[] {'A', 'S', 'D', '1'})
+                .putInt(bufferFrames)          // 4: UInt32, actual effective size
+                .putLong(writtenFrames)       // 8: UInt64, accepted by AudioTrack
+                .putLong(trackQueuedFrames)   // 16: UInt64, excludes downstream pipeline
+                .putInt(underruns)            // 24: UInt32, -1 means unknown
+                .putInt(performanceMode)      // 28: UInt32, -1 means unknown
+                .putInt(outputPendingMs)      // 32: Int32, -1 means unknown; overlaps queue
+                .putInt(routedDeviceType)     // 36: UInt32, 0 means unknown
+                .putLong(writePeakMicroseconds) // 40: UInt64, peak since previous sample
+                .array();
     }
 
     private static int readSome(InputStream input, byte[] buffer, int offset, int length)

@@ -206,6 +206,35 @@ struct AppStateTests {
         return directory
     }
 
+    @Test func `playback buffer values persist and restoring default resets the slider`() throws {
+        let (state, suite) = try self.makeState()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        #expect(state.requestedPlaybackBufferMilliseconds == 160)
+        state.playbackBufferMilliseconds = 95
+        #expect(state.requestedPlaybackBufferMilliseconds == 90)
+
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let restored = AppState(defaults: defaults)
+        #expect(restored.playbackBufferMilliseconds == 90)
+        restored.playbackBufferMilliseconds = Int.max
+        #expect(restored.requestedPlaybackBufferMilliseconds == 500)
+        restored.playbackBufferMilliseconds = Int.min
+        #expect(restored.requestedPlaybackBufferMilliseconds == 40)
+        restored.restorePlaybackBuffer()
+        #expect(restored.playbackBufferMilliseconds == 160)
+        #expect(restored.requestedPlaybackBufferMilliseconds == 160)
+        #expect(AppState(defaults: defaults).playbackBufferMilliseconds == 160)
+    }
+
+    @Test func `invalid saved playback buffer is bounded on load`() throws {
+        let suite = "AudioShare.BufferTests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set(-100, forKey: "playbackBufferMilliseconds")
+        let state = AppState(defaults: defaults)
+        #expect(state.requestedPlaybackBufferMilliseconds == 40)
+    }
+
     private func makeState() throws -> (AppState, String) {
         let suite = "AudioShare.Tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

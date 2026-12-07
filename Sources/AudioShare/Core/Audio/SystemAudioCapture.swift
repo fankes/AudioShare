@@ -132,7 +132,11 @@ private final class AudioOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     func stream(_: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, self.lock.withLock({ self.enabled }) else { return }
         do {
-            try self.transport.enqueue(self.converter.convert(sampleBuffer))
+            let pcm = try self.converter.convert(sampleBuffer)
+            let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            let age = CMTimeGetSeconds(CMTimeSubtract(now, timestamp)) * 1000
+            self.transport.enqueue(pcm, captureAgeMilliseconds: age.isFinite && age >= 0 ? age : nil)
         } catch {
             self.disable()
             self.onFailure(error.localizedDescription)

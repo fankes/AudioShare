@@ -41,7 +41,7 @@ final class AppState {
 
     typealias DeviceLoader = @MainActor @Sendable (ADBClient) async throws -> [ADBDevice]
     typealias SessionFactory = @MainActor (
-        ADBDevice, ADBClient, @escaping @MainActor @Sendable (String) -> Void,
+        ADBDevice, ADBClient, Int?, @escaping @MainActor @Sendable (String) -> Void,
     ) -> any SharingSessionProtocol
 
     var page = Page.devices
@@ -57,6 +57,22 @@ final class AppState {
     var isStreaming = false
     var adbPath: String {
         didSet { self.defaults.set(self.adbPath, forKey: "adbPath") }
+    }
+
+    @ObservationIgnored var bufferUpdateTask: Task<Void, Never>?
+
+    var playbackBufferMilliseconds: Int {
+        didSet {
+            let normalized = PlaybackBuffer.normalized(self.playbackBufferMilliseconds)
+            if self.playbackBufferMilliseconds != normalized {
+                self.playbackBufferMilliseconds = normalized
+            }
+            self.defaults.set(normalized, forKey: "playbackBufferMilliseconds")
+        }
+    }
+
+    var requestedPlaybackBufferMilliseconds: Int? {
+        self.playbackBufferMilliseconds
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -205,12 +221,17 @@ final class AppState {
     init(
         defaults: UserDefaults = .standard,
         deviceLoader: @escaping DeviceLoader = { try await $0.devices() },
-        sessionFactory: @escaping SessionFactory = { SharingSession(device: $0, adb: $1, onFailure: $2) },
+        sessionFactory: @escaping SessionFactory = {
+            SharingSession(device: $0, adb: $1, playbackBufferMilliseconds: $2, onFailure: $3)
+        },
     ) {
         self.defaults = defaults
         self.deviceLoader = deviceLoader
         self.sessionFactory = sessionFactory
         self.adbPath = defaults.string(forKey: "adbPath") ?? ""
+        self.playbackBufferMilliseconds = PlaybackBuffer.normalized(
+            defaults.object(forKey: "playbackBufferMilliseconds") as? Int ?? PlaybackBuffer.defaultMilliseconds,
+        )
         self.appearance = defaults.string(forKey: "appearance")
             .flatMap(Appearance.init(rawValue:)) ?? .system
     }

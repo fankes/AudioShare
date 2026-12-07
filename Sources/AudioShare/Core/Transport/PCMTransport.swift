@@ -1,10 +1,17 @@
 import Foundation
 import Network
+import OSLog
 
 /// Network state belongs to queue; the capture callback only accesses the locked mailbox.
 final class PCMTransport: @unchecked Sendable {
+    private struct Chunk {
+        let data: Data
+        let enqueuedAt: TimeInterval
+        let captureAgeMilliseconds: Double?
+    }
+
     private struct Mailbox {
-        var chunks: [Data] = []
+        var chunks: [Chunk] = []
         var bytes = 0
         var pumping = false
         var closed = false
@@ -23,8 +30,22 @@ final class PCMTransport: @unchecked Sendable {
     private var isClosing = false
     private var terminalError: (any Error)?
     private let onFailure: @Sendable (String) -> Void
+    private let onFeedback: @Sendable (PlaybackFeedback) -> Void
+    private var diagnostics = LatencyDiagnostics()
+    private var lastDiagnosticTime = 0.0
+    private var diagnosticBytes = Data()
+    private var diagnosticsEnabled = true
+    private var submittedFrames: UInt64 = 0
+    private var writtenFrames: UInt64 = 0
+    private var sending = false
+    private var ready = false
+    private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
 
-    init(onFailure: @escaping @Sendable (String) -> Void) {
+    init(
+        onFeedback: @escaping @Sendable (PlaybackFeedback) -> Void = { _ in },
+        onFailure: @escaping @Sendable (String) -> Void,
+    ) {
+        self.onFeedback = onFeedback
         self.onFailure = onFailure
     }
 
@@ -94,7 +115,7 @@ final class PCMTransport: @unchecked Sendable {
         }
     }
 
-    func enqueue(_ data: Data) {
+    func enqueue(_ data: Data, captureAgeMilliseconds: Double? = nil) {
         guard !data.isEmpty else { return }
         let result: Int = self.lock.withLock {
             guard !self.mailbox.closed else { return 0 }
@@ -104,7 +125,10 @@ final class PCMTransport: @unchecked Sendable {
                 self.mailbox.closed = true
                 return -1
             }
-            self.mailbox.chunks.append(data)
+            self.mailbox.chunks.append(Chunk(
+                data: data, enqueuedAt: ProcessInfo.processInfo.systemUptime,
+                captureAgeMilliseconds: captureAgeMilliseconds,
+            ))
             self.mailbox.bytes += data.count
             guard !self.mailbox.pumping else { return 0 }
             self.mailbox.pumping = true
@@ -176,10 +200,12 @@ final class PCMTransport: @unchecked Sendable {
                         self.fail("Android 接收端未能初始化播放器")
                         return
                     }
+                    self.ready = true
                     let waiter = self.handshakeWaiter
                     self.handshakeWaiter = nil
                     waiter?.resume()
                     self.monitorDisconnect()
+                    self.pump()
                 }
             })
         }
@@ -200,28 +226,78 @@ final class PCMTransport: @unchecked Sendable {
             }
         }
     }
+}
 
-    private func monitorDisconnect() {
-        self.connection?.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, error in
-            guard let self, !self.isClosed else { return }
-            self.fail(error.map { "音频连接中断：\($0.localizedDescription)" } ?? "Android 接收端已断开")
-        }
+private extension PCMTransport {
+    func monitorDisconnect() {
+        let remaining = self.diagnosticsEnabled ? PlaybackFeedback.byteCount - self.diagnosticBytes.count
+            : PlaybackFeedback.byteCount
+        self.connection?
+            .receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, done, error in
+                guard let self, !self.isClosed else { return }
+                if let error {
+                    self.fail("音频连接中断：\(error.localizedDescription)")
+                } else if done {
+                    self.fail("Android 接收端已断开")
+                } else {
+                    if let data, self.diagnosticsEnabled {
+                        self.diagnosticBytes.append(data)
+                        if self.diagnosticBytes.count == PlaybackFeedback.byteCount {
+                            if let feedback = PlaybackFeedback(data: self.diagnosticBytes) {
+                                guard feedback.writtenFrames >= self.writtenFrames,
+                                      feedback.writtenFrames <= self.submittedFrames
+                                else {
+                                    self.fail("播放进度异常，请重新连接")
+                                    return
+                                }
+                                self.writtenFrames = feedback.writtenFrames
+                                self.onFeedback(feedback)
+                                self.diagnostics.record(
+                                    feedback: feedback,
+                                    unwrittenFrames: self.submittedFrames - self.writtenFrames,
+                                )
+                                self.pump()
+                                let now = ProcessInfo.processInfo.systemUptime
+                                if now - self.lastDiagnosticTime >= 5 {
+                                    self.lastDiagnosticTime = now
+                                    let message = self.diagnostics.report(feedback: feedback)
+                                    Self.logger.info("\(message, privacy: .public)")
+                                }
+                            } else {
+                                self.diagnosticsEnabled = false
+                                Self.logger.error("播放诊断格式异常，停止解析诊断，音频继续")
+                            }
+                            self.diagnosticBytes.removeAll(keepingCapacity: true)
+                        }
+                    }
+                    self.monitorDisconnect()
+                }
+            }
     }
 
     private func pump() {
-        guard !self.isClosed, let connection = self.connection else { return }
-        let data: Data? = self.lock.withLock {
-            guard !self.mailbox.closed, !self.mailbox.chunks.isEmpty else {
-                self.mailbox.pumping = false
-                return nil
-            }
-            let data = self.mailbox.chunks.removeFirst()
-            self.mailbox.bytes -= data.count
-            return data
+        guard self.ready, !self.isClosed, !self.sending, let connection = self.connection else { return }
+        let available = AudioProtocol.maximumUnwrittenFrames - (self.submittedFrames - self.writtenFrames)
+        let chunk: Chunk? = self.lock.withLock {
+            self.mailbox.pumping = false
+            guard !self.mailbox.closed, let first = self.mailbox.chunks.first,
+                  UInt64(first.data.count / AudioProtocol.bytesPerFrame) <= available else { return nil }
+            let chunk = self.mailbox.chunks.removeFirst()
+            self.mailbox.bytes -= chunk.data.count
+            return chunk
         }
-        guard let data else { return }
-        connection.send(content: data, completion: .contentProcessed { [weak self] error in
+        guard let chunk else { return }
+        self.sending = true
+        self.submittedFrames += UInt64(chunk.data.count / AudioProtocol.bytesPerFrame)
+        let sentAt = ProcessInfo.processInfo.systemUptime
+        self.diagnostics.record(
+            queueMilliseconds: (sentAt - chunk.enqueuedAt) * 1000,
+            captureAgeMilliseconds: chunk.captureAgeMilliseconds,
+        )
+        connection.send(content: chunk.data, completion: .contentProcessed { [weak self] error in
             guard let self, !self.isClosed else { return }
+            self.sending = false
+            self.diagnostics.recordSend(milliseconds: (ProcessInfo.processInfo.systemUptime - sentAt) * 1000)
             if let error {
                 self.fail("发送音频失败：\(error.localizedDescription)")
             } else {
