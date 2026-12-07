@@ -21,6 +21,41 @@ struct SettingsView: View {
                     .padding(8)
                 }
 
+                GroupBox("播放缓冲") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("\(self.appState.playbackBufferMilliseconds) ms")
+                                .monospacedDigit()
+                            Spacer()
+                            if self.appState.playbackBufferMilliseconds != PlaybackBuffer.defaultMilliseconds {
+                                Button("恢复默认") { self.appState.restorePlaybackBuffer() }
+                                    .buttonStyle(.link)
+                                    .accessibilityIdentifier("restorePlaybackBufferButton")
+                            }
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(self.appState.playbackBufferMilliseconds) },
+                                set: { self.appState.playbackBufferMilliseconds = Int($0) },
+                            ),
+                            in: Double(PlaybackBuffer.range.lowerBound) ... Double(PlaybackBuffer.range.upperBound),
+                            step: Double(PlaybackBuffer.step),
+                            onEditingChanged: { editing in
+                                if !editing {
+                                    self.appState.applyPlaybackBuffer()
+                                }
+                            },
+                        )
+                        .accessibilityLabel("播放缓冲毫秒")
+                        .accessibilityIdentifier("playbackBufferSlider")
+                        Text("调整将实时生效，低于 Android 7 的设备将在下一次共享时生效。")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption)
+                    .padding(4)
+                }
+
                 GroupBox("ADB") {
                     HStack {
                         Text(self.appState.resolvedADBPath ?? "未找到 adb")
