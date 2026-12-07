@@ -95,13 +95,107 @@ struct TransportTests {
         }
         transport.enqueue(Data(repeating: 50, count: 3840))
         transport.enqueue(Data(repeating: 51, count: 3840))
-        var feedback = Data("ASD1".utf8)
-        feedback.append(Data(repeating: 0, count: 4))
-        var written = UInt64(1920).littleEndian
-        withUnsafeBytes(of: &written) { feedback.append(contentsOf: $0) }
-        feedback.append(Data(repeating: 0, count: 32))
-        try await client.send(feedback)
+        let progress = self.progress(1920)
+        try await client.send(progress.prefix(7))
+        try await client.send(progress.dropFirst(7))
         #expect(try await client.receive(7680) == Data(repeating: 50, count: 3840) + Data(repeating: 51, count: 3840))
+    }
+
+    @Test(arguments: [false, true])
+    func `write acknowledgements sustain PCM without valid diagnostics`(malformedDiagnostics: Bool) async throws {
+        let (feedbacks, continuation) = AsyncStream<PlaybackFeedback>.makeStream()
+        let transport = PCMTransport(onFeedback: { continuation.yield($0) }, onFailure: { _ in })
+        defer { transport.close(); continuation.finish() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        for index in 0 ..< 120 {
+            let pcm = Data(repeating: UInt8(index), count: 3840)
+            transport.enqueue(pcm)
+            #expect(try await client.receive(3840) == pcm)
+            if malformedDiagnostics {
+                try await client.send(Data(repeating: 0, count: 48))
+            }
+            try await client.send(self.progress(UInt64((index + 1) * 960)))
+            try await clock.sleep(until: started + .milliseconds((index + 1) * 20))
+        }
+        var diagnostic = self.progress(115_200)
+        diagnostic.replaceSubrange(0 ..< 4, with: Data("ASD1".utf8))
+        try await client.send(diagnostic)
+        var iterator = feedbacks.makeAsyncIterator()
+        #expect(await iterator.next()?.writtenFrames == 115_200)
+    }
+
+    @Test func `diagnostics cannot grant write credit`() async throws {
+        let (failures, continuation) = AsyncStream<String>.makeStream()
+        let transport = PCMTransport { continuation.yield($0) }
+        defer { transport.close(); continuation.finish() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+        for index in 0 ..< 50 {
+            transport.enqueue(Data(repeating: UInt8(index), count: 3840))
+            _ = try await client.receive(3840)
+        }
+        var diagnostic = self.progress(48000)
+        diagnostic.replaceSubrange(0 ..< 4, with: Data("ASD1".utf8))
+        try await client.send(diagnostic)
+        for _ in 0 ..< 13 {
+            transport.enqueue(Data(repeating: 100, count: 3840))
+        }
+        var iterator = failures.makeAsyncIterator()
+        #expect(await iterator.next() == "音频发送积压，设备或连接速度不足，请重新连接")
+    }
+
+    @Test(arguments: [UInt64(47999), UInt64(48001)])
+    func `invalid write acknowledgement terminates instead of granting credit`(frames: UInt64) async throws {
+        let (failures, continuation) = AsyncStream<String>.makeStream()
+        let (feedbacks, feedbackContinuation) = AsyncStream<PlaybackFeedback>.makeStream()
+        let transport = PCMTransport(
+            onFeedback: { feedbackContinuation.yield($0) }, onFailure: { continuation.yield($0) },
+        )
+        defer { transport.close(); continuation.finish(); feedbackContinuation.finish() }
+        let client = try await Client(port: transport.start())
+        defer { client.close() }
+        async let handshake: Void = transport.authenticate(token: self.token)
+        try await client.send(Data(self.token.utf8))
+        _ = try await client.receive(8)
+        try await client.send(Data("READY\n".utf8))
+        try await handshake
+        for _ in 0 ..< 50 {
+            transport.enqueue(Data(repeating: 0, count: 3840))
+            _ = try await client.receive(3840)
+        }
+        var diagnostic = self.progress(0)
+        diagnostic.replaceSubrange(0 ..< 4, with: Data("ASD1".utf8))
+        try await client.send(self.progress(48000) + diagnostic)
+        var feedbackIterator = feedbacks.makeAsyncIterator()
+        #expect(await feedbackIterator.next()?.writtenFrames == 0)
+
+        try await client.send(self.progress(frames))
+
+        var iterator = failures.makeAsyncIterator()
+        #expect(await iterator.next() == "播放进度异常，请重新连接")
+    }
+
+    private func progress(_ frames: UInt64) -> Data {
+        var record = Data("ASP1".utf8)
+        record.append(Data(repeating: 0, count: 4))
+        var written = frames.littleEndian
+        withUnsafeBytes(of: &written) { record.append(contentsOf: $0) }
+        record.append(Data(repeating: 0, count: 32))
+        return record
     }
 
     @Test func `wrong token fails handshake`() async throws {

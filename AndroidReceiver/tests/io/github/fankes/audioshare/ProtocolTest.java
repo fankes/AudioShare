@@ -22,7 +22,8 @@ public final class ProtocolTest {
         feedbackHasExactLittleEndianLayout();
         feedbackPreservesUnknownValues();
         rawPcmWithFeedbackMagicIsNotFramed();
-        System.out.println("ProtocolTest: all 10 test groups passed");
+        progressHasExactLittleEndianLayout();
+        System.out.println("ProtocolTest: all 11 test groups passed");
     }
 
     private static void fragmentedHeaderPreservesPcm() throws IOException {
@@ -160,6 +161,16 @@ public final class ProtocolTest {
         Protocol.pump(input, (buffer, length) -> received.write(buffer, 0, length));
 
         assert Arrays.equals(received.toByteArray(), pcm) : "Raw PCM was treated as packets";
+    }
+
+    private static void progressHasExactLittleEndianLayout() {
+        byte[] progress = Protocol.progress(0x0102030405060708L);
+        byte[] expected = new byte[48];
+        byte[] prefix = {0x41, 0x53, 0x50, 0x31, 0, 0, 0, 0,
+                0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01};
+        System.arraycopy(prefix, 0, expected, 0, prefix.length);
+
+        assert Arrays.equals(progress, expected) : "Progress layout differs from ASP1";
     }
 
     private static final class FragmentedInput extends ByteArrayInputStream {

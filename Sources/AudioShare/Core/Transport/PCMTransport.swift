@@ -34,10 +34,9 @@ final class PCMTransport: @unchecked Sendable {
     private var diagnostics = LatencyDiagnostics()
     private var lastDiagnosticTime = 0.0
     private var diagnosticBytes = Data()
-    private var diagnosticsEnabled = true
     private var submittedFrames: UInt64 = 0
     private var writtenFrames: UInt64 = 0
-    private var lastFeedbackTime: TimeInterval?
+    private var lastWriteAcknowledgementTime: TimeInterval?
     private var sending = false
     private var ready = false
     private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
@@ -233,8 +232,7 @@ final class PCMTransport: @unchecked Sendable {
 
 private extension PCMTransport {
     func monitorDisconnect() {
-        let remaining = self.diagnosticsEnabled ? PlaybackFeedback.byteCount - self.diagnosticBytes.count
-            : PlaybackFeedback.byteCount
+        let remaining = PlaybackFeedback.byteCount - self.diagnosticBytes.count
         self.connection?
             .receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, done, error in
                 guard let self, !self.isClosed else { return }
@@ -243,43 +241,44 @@ private extension PCMTransport {
                 } else if done {
                     self.fail("Android 接收端已断开", reason: 4)
                 } else {
-                    if let data, self.diagnosticsEnabled {
+                    if let data {
                         self.diagnosticBytes.append(data)
                         if self.diagnosticBytes.count == PlaybackFeedback.byteCount {
-                            if let feedback = PlaybackFeedback(data: self.diagnosticBytes) {
-                                guard feedback.writtenFrames >= self.writtenFrames,
-                                      feedback.writtenFrames <= self.submittedFrames
-                                else {
-                                    let progress = "invalidProgressFrames=\(feedback.writtenFrames) "
-                                        + "previousFrames=\(self.writtenFrames)"
-                                    Self.logger.error("\(progress, privacy: .public)")
-                                    self.fail("播放进度异常，请重新连接", reason: 2)
-                                    return
-                                }
-                                self.writtenFrames = feedback.writtenFrames
-                                self.lastFeedbackTime = ProcessInfo.processInfo.systemUptime
-                                self.onFeedback(feedback)
-                                self.diagnostics.record(
-                                    feedback: feedback,
-                                    unwrittenFrames: self.submittedFrames - self.writtenFrames,
-                                )
-                                self.pump()
-                                let now = ProcessInfo.processInfo.systemUptime
-                                if now - self.lastDiagnosticTime >= 5 {
-                                    self.lastDiagnosticTime = now
-                                    let message = self.diagnostics.report(feedback: feedback)
-                                    Self.logger.info("\(message, privacy: .public)")
-                                }
-                            } else {
-                                self.diagnosticsEnabled = false
-                                Self.logger.error("播放诊断格式异常，停止解析诊断，音频继续")
-                            }
+                            self.receiveRecord(self.diagnosticBytes)
                             self.diagnosticBytes.removeAll(keepingCapacity: true)
                         }
                     }
                     self.monitorDisconnect()
                 }
             }
+    }
+
+    private func receiveRecord(_ data: Data) {
+        if data.prefix(4) == Data("ASP1".utf8) {
+            let frames = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self).littleEndian }
+            guard frames >= self.writtenFrames, frames <= self.submittedFrames else {
+                let progress = "invalidProgressFrames=\(frames) previousFrames=\(self.writtenFrames)"
+                Self.logger.error("\(progress, privacy: .public)")
+                self.fail("播放进度异常，请重新连接", reason: 2)
+                return
+            }
+            self.writtenFrames = frames
+            self.lastWriteAcknowledgementTime = ProcessInfo.processInfo.systemUptime
+            self.pump()
+        } else if let feedback = PlaybackFeedback(data: data) {
+            self.onFeedback(feedback)
+            self.diagnostics.record(
+                feedback: feedback, unwrittenFrames: self.submittedFrames - self.writtenFrames,
+            )
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - self.lastDiagnosticTime >= 5 {
+                self.lastDiagnosticTime = now
+                let message = self.diagnostics.report(feedback: feedback)
+                Self.logger.info("\(message, privacy: .public)")
+            }
+        } else {
+            Self.logger.error("播放诊断记录格式异常，忽略该记录")
+        }
     }
 
     private func pump() {
@@ -323,10 +322,10 @@ private extension PCMTransport {
                 self.mailbox.chunks.last?.captureAgeMilliseconds ?? -1,
             )
         }
-        let feedbackAge = self.lastFeedbackTime.map { (now - $0) * 1000 } ?? -1
+        let feedbackAge = self.lastWriteAcknowledgementTime.map { (now - $0) * 1000 } ?? -1
         let snapshot = "transportFailure=\(reason) incomingBytes=\(incomingBytes) pendingBytes=\(pendingBytes) "
             + "submittedFrames=\(self.submittedFrames) writtenFrames=\(self.writtenFrames) "
-            + "feedbackAgeMs=\(feedbackAge) sending=\(self.sending ? 1 : 0) "
+            + "writeAckAgeMs=\(feedbackAge) sending=\(self.sending ? 1 : 0) "
             + "oldestPendingMs=\(oldestAge) pendingCaptureAgeMs=\(captureAge)"
         Self.logger.error("\(snapshot, privacy: .public)")
         self.finish(error: SharingError(message))

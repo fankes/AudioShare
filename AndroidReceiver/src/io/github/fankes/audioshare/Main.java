@@ -100,7 +100,7 @@ public final class Main {
                         + ", defaultFrames=" + systemDefaultFrames
                         + ", capacityFrames=" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
                         ? track.getBufferCapacityInFrames() : track.getBufferSizeInFrames()));
-                Playback playback = new Playback(track, preRollBytes);
+                Playback playback = new Playback(track, preRollBytes, output);
                 output.write("READY\n".getBytes(StandardCharsets.US_ASCII));
                 output.flush();
                 telemetry = new Thread(() -> sendTelemetry(track, playback, output),
@@ -171,8 +171,10 @@ public final class Main {
                         Math.max(0, writtenFrames - head), underruns, performanceMode, pendingMs,
                         routeType,
                         playback.writePeakNanos.getAndSet(0) / 1000);
-                output.write(feedback);
-                output.flush();
+                synchronized (output) {
+                    output.write(feedback);
+                    output.flush();
+                }
                 Thread.sleep(100);
             }
         } catch (InterruptedException exception) {
@@ -185,13 +187,15 @@ public final class Main {
 
     private static final class Playback implements Protocol.FrameSink {
         private final AudioTrack track;
+        private final OutputStream output;
         private final AtomicLong writePeakNanos = new AtomicLong();
         private volatile long writtenFrames;
         private volatile long playingStartNanos;
         private int preRollRemaining;
 
-        Playback(AudioTrack track, int preRollBytes) {
+        Playback(AudioTrack track, int preRollBytes, OutputStream output) {
             this.track = track;
+            this.output = output;
             preRollRemaining = preRollBytes;
         }
 
@@ -217,6 +221,10 @@ public final class Main {
                     throw new IOException("AudioTrack write failed: " + written);
                 }
                 writtenFrames += written / Protocol.FRAME_BYTES;
+                synchronized (output) {
+                    output.write(Protocol.progress(writtenFrames));
+                    output.flush();
+                }
                 offset += written;
                 if (preRoll) {
                     preRollRemaining -= written;
