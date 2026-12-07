@@ -34,8 +34,8 @@ final class Protocol {
         }
     }
 
-    static void pump(InputStream input, FrameSink sink) throws IOException {
-        byte[] buffer = new byte[8192];
+    static void pump(InputStream input, int bufferBytes, FrameSink sink) throws IOException {
+        byte[] buffer = new byte[bufferBytes];
         int remaining = 0;
         while (true) {
             int count = readSome(input, buffer, remaining, buffer.length - remaining);

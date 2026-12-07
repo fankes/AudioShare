@@ -72,21 +72,24 @@ public final class ProtocolTest {
         for (int index = 0; index < pcm.length; index++) {
             pcm[index] = (byte) index;
         }
-        for (int fragment : new int[] {1, 2, 3, 4, 7, 8191, 8192, 10000}) {
-            ByteArrayOutputStream received = new ByteArrayOutputStream();
+        for (int bufferBytes : new int[] {4, 4096, 8192}) {
+            for (int fragment : new int[] {1, 2, 3, 4, 7, 8191, 8192, 10000}) {
+                ByteArrayOutputStream received = new ByteArrayOutputStream();
 
-            Protocol.pump(new FragmentedInput(pcm, fragment), (buffer, length) -> {
-                assert length > 0 && length % 4 == 0 : "Sink received an incomplete frame";
-                received.write(buffer, 0, length);
-            });
+                Protocol.pump(new FragmentedInput(pcm, fragment), bufferBytes, (buffer, length) -> {
+                    assert length > 0 && length % 4 == 0 : "Sink received an incomplete frame";
+                    assert length <= bufferBytes : "Read exceeded the playback buffer";
+                    received.write(buffer, 0, length);
+                });
 
-            assert Arrays.equals(received.toByteArray(), pcm)
-                    : "Fragmentation changed PCM bytes for fragment size " + fragment;
+                assert Arrays.equals(received.toByteArray(), pcm)
+                        : "Fragmentation changed PCM bytes for fragment size " + fragment;
+            }
         }
     }
 
     private static void emptyPcmDoesNotWrite() throws IOException {
-        Protocol.pump(new ByteArrayInputStream(new byte[0]), (buffer, length) -> {
+        Protocol.pump(new ByteArrayInputStream(new byte[0]), 4096, (buffer, length) -> {
             throw new AssertionError("Empty stream wrote audio");
         });
     }
@@ -97,7 +100,7 @@ public final class ProtocolTest {
             ByteArrayOutputStream received = new ByteArrayOutputStream();
 
             try {
-                Protocol.pump(new FragmentedInput(Arrays.copyOf(pcm, 4 + trailing), 1),
+                Protocol.pump(new FragmentedInput(Arrays.copyOf(pcm, 4 + trailing), 1), 4096,
                         (buffer, length) -> received.write(buffer, 0, length));
                 throw new AssertionError("Accepted partial PCM frame of length " + trailing);
             } catch (EOFException expected) {
@@ -113,7 +116,7 @@ public final class ProtocolTest {
         IOException failure = new IOException("Playback failed");
 
         try {
-            Protocol.pump(new ByteArrayInputStream(new byte[8]), (buffer, length) -> {
+            Protocol.pump(new ByteArrayInputStream(new byte[8]), 4096, (buffer, length) -> {
                 throw failure;
             });
             throw new AssertionError("Sink error was swallowed");
@@ -157,7 +160,7 @@ public final class ProtocolTest {
         FragmentedInput input = new FragmentedInput(stream, 3);
 
         Protocol.readHeader(input);
-        Protocol.pump(input, (buffer, length) -> received.write(buffer, 0, length));
+        Protocol.pump(input, 4096, (buffer, length) -> received.write(buffer, 0, length));
 
         assert Arrays.equals(received.toByteArray(), pcm) : "Raw PCM was treated as packets";
     }

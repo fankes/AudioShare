@@ -21,6 +21,7 @@ public final class PlaybackConfigurationTest {
             assert configuration.bufferMilliseconds == 0;
             assert configuration.requestedFrames() == 0;
             assert configuration.capacityBytes(4096) == 8192;
+            assert configuration.preRollBytes(4096) == 4096;
         }
     }
 
@@ -33,12 +34,16 @@ public final class PlaybackConfigurationTest {
                 new String[] {"receiver", TOKEN, "500"});
 
         assert minimum.requestedFrames() == 1920;
-        assert minimum.capacityBytes(4096) == 7680;
-        assert minimum.capacityBytes(16384) == 16384;
+        assert minimum.capacityBytes(4096) == 8192;
+        assert minimum.capacityBytes(16384) == 32768;
+        assert minimum.preRollBytes(4096) == 7680;
+        assert minimum.preRollBytes(16384) == 7680;
         assert middle.requestedFrames() == 6240;
         assert middle.capacityBytes(4096) == 24960;
+        assert middle.preRollBytes(4096) == 24960;
         assert maximum.requestedFrames() == 24000;
         assert maximum.capacityBytes(4096) == 96000;
+        assert maximum.preRollBytes(4096) == 96000;
         for (int milliseconds = 40; milliseconds <= 500; milliseconds += 10) {
             PlaybackConfiguration.fromArguments(new String[] {"receiver", TOKEN,
                     Integer.toString(milliseconds)});

@@ -17,6 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class Main {
+    private static final int SOCKET_AUDIO_BUFFER_BYTES = 32 * 1024;
+
     private Main() {}
 
     public static void main(String[] args) {
@@ -37,12 +39,18 @@ public final class Main {
 
         try (LocalSocket socket = new LocalSocket()) {
             socket.connect(new LocalSocketAddress(args[0], LocalSocketAddress.Namespace.ABSTRACT));
+            try {
+                socket.setReceiveBufferSize(SOCKET_AUDIO_BUFFER_BYTES);
+            } catch (IOException ignored) {
+                // Buffer tuning is optional and must not prevent the audio connection.
+            }
             InputStream input = socket.getInputStream();
             OutputStream output = socket.getOutputStream();
             output.write(args[1].getBytes(StandardCharsets.US_ASCII));
             output.flush();
             Protocol.readHeader(input);
 
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
             int minimum = AudioTrack.getMinBufferSize(Protocol.SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
             int capacityBytes = configuration.capacityBytes(minimum);
@@ -67,39 +75,12 @@ public final class Main {
                 if (track.getState() != AudioTrack.STATE_INITIALIZED) {
                     throw new IOException("AudioTrack initialization failed");
                 }
-                int systemDefaultFrames = PlaybackConfiguration.defaultFrames(minimum);
-                int systemDefaultThreshold = -1;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    requireBufferSize(track.setBufferSizeInFrames(systemDefaultFrames));
-                    systemDefaultFrames = track.getBufferSizeInFrames();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        track.setStartThresholdInFrames(systemDefaultFrames);
-                        systemDefaultThreshold = track.getStartThresholdInFrames();
-                    }
-                }
-                int sizeResult = -1;
-                int thresholdResult = systemDefaultThreshold;
-                int preRollBytes = minimum;
-                if (configuration.bufferMilliseconds != 0) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        sizeResult = track.setBufferSizeInFrames(configuration.requestedFrames());
-                        requireBufferSize(sizeResult);
-                    }
-                    int effectiveFrames = track.getBufferSizeInFrames();
-                    requireBufferSize(effectiveFrames);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        thresholdResult = track.setStartThresholdInFrames(effectiveFrames);
-                    }
-                    preRollBytes = effectiveFrames * Protocol.FRAME_BYTES;
-                }
+                int preRollBytes = configuration.preRollBytes(minimum);
                 System.err.println("AudioShare playback buffer: requestedFrames="
                         + configuration.requestedFrames() + ", allocatedFrames="
                         + capacityBytes / Protocol.FRAME_BYTES + ", effectiveFrames="
-                        + track.getBufferSizeInFrames() + ", sizeResult=" + sizeResult
-                        + ", thresholdResult=" + thresholdResult
-                        + ", defaultFrames=" + systemDefaultFrames
-                        + ", capacityFrames=" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-                        ? track.getBufferCapacityInFrames() : track.getBufferSizeInFrames()));
+                        + track.getBufferSizeInFrames() + ", preRollFrames="
+                        + preRollBytes / Protocol.FRAME_BYTES);
                 Playback playback = new Playback(track, preRollBytes);
                 output.write("READY\n".getBytes(StandardCharsets.US_ASCII));
                 output.flush();
@@ -107,7 +88,7 @@ public final class Main {
                         "AudioShare telemetry");
                 telemetry.setDaemon(true);
                 telemetry.start();
-                Protocol.pump(input, playback);
+                Protocol.pump(input, minimum, playback);
             } finally {
                 // Closing before joining also releases a telemetry write blocked by a silent peer.
                 try {
@@ -117,12 +98,6 @@ public final class Main {
                     track.release();
                 }
             }
-        }
-    }
-
-    private static void requireBufferSize(int frames) throws IOException {
-        if (frames <= 0 || frames > Integer.MAX_VALUE / Protocol.FRAME_BYTES) {
-            throw new IOException("Invalid effective AudioTrack buffer size: " + frames);
         }
     }
 
@@ -147,6 +122,7 @@ public final class Main {
         int routeType = 0;
         int bufferFrames = track.getBufferSizeInFrames();
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT);
             while (!Thread.currentThread().isInterrupted()) {
                 long head = position.extendHead(track.getPlaybackHeadPosition());
                 long nowNanos = System.nanoTime();
@@ -201,10 +177,8 @@ public final class Main {
             while (offset < length) {
                 boolean preRoll = preRollRemaining > 0;
                 int requested = preRoll ? Math.min(length - offset, preRollRemaining) : length - offset;
-                // A stopped track cannot drain, so never block while filling the pre-roll.
                 long startNanos = preRoll ? 0 : System.nanoTime();
-                int written = track.write(buffer, offset, requested,
-                        preRoll ? AudioTrack.WRITE_NON_BLOCKING : AudioTrack.WRITE_BLOCKING);
+                int written = track.write(buffer, offset, requested);
                 if (!preRoll) {
                     long elapsedNanos = System.nanoTime() - startNanos;
                     // AtomicLong.accumulateAndGet is unavailable on Android 23.
@@ -213,7 +187,7 @@ public final class Main {
                         peak = writePeakNanos.get();
                     } while (elapsedNanos > peak && !writePeakNanos.compareAndSet(peak, elapsedNanos));
                 }
-                if (written <= 0 || written > requested || written % Protocol.FRAME_BYTES != 0) {
+                if (written < 0 || written > requested || written % Protocol.FRAME_BYTES != 0) {
                     throw new IOException("AudioTrack write failed: " + written);
                 }
                 writtenFrames += written / Protocol.FRAME_BYTES;

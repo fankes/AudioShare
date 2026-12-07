@@ -42,16 +42,14 @@ final class PlaybackConfiguration {
     }
 
     int capacityBytes(int minimumBytes) {
-        defaultFrames(minimumBytes);
-        return bufferMilliseconds == 0 ? 2 * minimumBytes
-                : Math.max(minimumBytes, requestedFrames() * Protocol.FRAME_BYTES);
-    }
-
-    static int defaultFrames(int minimumBytes) {
         if (minimumBytes <= 0 || minimumBytes % Protocol.FRAME_BYTES != 0
                 || minimumBytes > Integer.MAX_VALUE / 2) {
             throw new IllegalArgumentException("Invalid minimum AudioTrack buffer size: " + minimumBytes);
         }
-        return 2 * minimumBytes / Protocol.FRAME_BYTES;
+        return Math.max(2 * minimumBytes, requestedFrames() * Protocol.FRAME_BYTES);
+    }
+
+    int preRollBytes(int minimumBytes) {
+        return bufferMilliseconds == 0 ? minimumBytes : requestedFrames() * Protocol.FRAME_BYTES;
     }
 }
