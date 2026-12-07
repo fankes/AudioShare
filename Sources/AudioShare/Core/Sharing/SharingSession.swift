@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 @MainActor
 protocol SharingSessionProtocol: AnyObject {
@@ -84,16 +85,7 @@ final class SharingSession: SharingSessionProtocol {
             playbackBufferMilliseconds: self.playbackBufferMilliseconds,
         )
         self.receiver = receiver
-        self.receiverMonitor = Task { [weak self] in
-            do {
-                _ = try await receiver.wait()
-                guard let self, !self.stopping else { return }
-                self.onFailure("Android 播放器已退出")
-            } catch {
-                guard let self, !self.stopping else { return }
-                self.onFailure("Android 播放器退出：\(error.localizedDescription)")
-            }
-        }
+        self.monitorReceiver(receiver)
         try await transport.authenticate(token: self.token)
         try Task.checkCancellation()
         onStage("正在启动系统音频采集…")
@@ -161,6 +153,23 @@ final class SharingSession: SharingSessionProtocol {
         }
         self.cleanupTask = task
         return await task.value
+    }
+
+    private func monitorReceiver(_ receiver: RunningProcess) {
+        self.receiverMonitor = Task { [weak self] in
+            do {
+                let result = try await receiver.wait()
+                guard let self, !self.stopping else { return }
+                let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
+                logger.error("receiverExitStatus=\(result.status)")
+                self.onFailure("Android 播放器已退出")
+            } catch {
+                guard let self, !self.stopping else { return }
+                let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
+                logger.error("receiverWaitFailureCode=\((error as NSError).code)")
+                self.onFailure("Android 播放器退出：\(error.localizedDescription)")
+            }
+        }
     }
 
     private static func receiverPID(from output: String) -> Int32? {

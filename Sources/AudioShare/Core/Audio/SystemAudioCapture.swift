@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import OSLog
 @preconcurrency import ScreenCaptureKit
 
 @MainActor
@@ -101,6 +102,9 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
 
     private nonisolated static func captureError(_ error: any Error) -> any Error {
         let nsError = error as NSError
+        let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
+        let isScreenCaptureError = nsError.domain == SCStreamErrorDomain ? 1 : 0
+        logger.error("captureFailureCode=\(nsError.code) screenCaptureError=\(isScreenCaptureError)")
         if nsError.domain == SCStreamErrorDomain, nsError.code == -3801 {
             return SharingError("请在系统设置的“屏幕与系统音频录制”中允许 AudioShare，随后重试")
         }
@@ -139,6 +143,8 @@ private final class AudioOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             self.transport.enqueue(pcm, captureAgeMilliseconds: age.isFinite && age >= 0 ? age : nil)
         } catch {
             self.disable()
+            let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
+            logger.error("conversionFailureCode=\((error as NSError).code)")
             self.onFailure(error.localizedDescription)
         }
     }

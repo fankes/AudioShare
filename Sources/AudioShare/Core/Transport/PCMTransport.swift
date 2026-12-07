@@ -37,6 +37,7 @@ final class PCMTransport: @unchecked Sendable {
     private var diagnosticsEnabled = true
     private var submittedFrames: UInt64 = 0
     private var writtenFrames: UInt64 = 0
+    private var lastFeedbackTime: TimeInterval?
     private var sending = false
     private var ready = false
     private static let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
@@ -135,7 +136,9 @@ final class PCMTransport: @unchecked Sendable {
             return 1
         }
         if result < 0 {
-            self.queue.async { self.fail("音频发送积压，设备或连接速度不足，请重新连接") }
+            self.queue.async {
+                self.fail("音频发送积压，设备或连接速度不足，请重新连接", reason: 1, incomingBytes: data.count)
+            }
         } else if result > 0 {
             self.queue.async { self.pump() }
         }
@@ -236,9 +239,9 @@ private extension PCMTransport {
             .receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, done, error in
                 guard let self, !self.isClosed else { return }
                 if let error {
-                    self.fail("音频连接中断：\(error.localizedDescription)")
+                    self.fail("音频连接中断：\(error.localizedDescription)", reason: 3)
                 } else if done {
-                    self.fail("Android 接收端已断开")
+                    self.fail("Android 接收端已断开", reason: 4)
                 } else {
                     if let data, self.diagnosticsEnabled {
                         self.diagnosticBytes.append(data)
@@ -247,10 +250,14 @@ private extension PCMTransport {
                                 guard feedback.writtenFrames >= self.writtenFrames,
                                       feedback.writtenFrames <= self.submittedFrames
                                 else {
-                                    self.fail("播放进度异常，请重新连接")
+                                    let progress = "invalidProgressFrames=\(feedback.writtenFrames) "
+                                        + "previousFrames=\(self.writtenFrames)"
+                                    Self.logger.error("\(progress, privacy: .public)")
+                                    self.fail("播放进度异常，请重新连接", reason: 2)
                                     return
                                 }
                                 self.writtenFrames = feedback.writtenFrames
+                                self.lastFeedbackTime = ProcessInfo.processInfo.systemUptime
                                 self.onFeedback(feedback)
                                 self.diagnostics.record(
                                     feedback: feedback,
@@ -306,8 +313,22 @@ private extension PCMTransport {
         })
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, reason: Int = 0, incomingBytes: Int = 0) {
         guard !self.isClosed, !self.isClosing else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let (pendingBytes, oldestAge, captureAge) = self.lock.withLock {
+            (
+                self.mailbox.bytes,
+                self.mailbox.chunks.first.map { (now - $0.enqueuedAt) * 1000 } ?? -1,
+                self.mailbox.chunks.last?.captureAgeMilliseconds ?? -1,
+            )
+        }
+        let feedbackAge = self.lastFeedbackTime.map { (now - $0) * 1000 } ?? -1
+        let snapshot = "transportFailure=\(reason) incomingBytes=\(incomingBytes) pendingBytes=\(pendingBytes) "
+            + "submittedFrames=\(self.submittedFrames) writtenFrames=\(self.writtenFrames) "
+            + "feedbackAgeMs=\(feedbackAge) sending=\(self.sending ? 1 : 0) "
+            + "oldestPendingMs=\(oldestAge) pendingCaptureAgeMs=\(captureAge)"
+        Self.logger.error("\(snapshot, privacy: .public)")
         self.finish(error: SharingError(message))
         self.onFailure(message)
     }

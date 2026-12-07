@@ -192,6 +192,8 @@ final class AppState {
         guard self.publishDevices(devices, version: version), self.session?.id == sessionID,
               let activeID = self.activeDeviceID, !self.isStopping, self.request == nil else { return }
         if !devices.contains(where: { $0.id == activeID && $0.isAvailable }) {
+            let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
+            logger.error("deviceUnavailable=1")
             self.sessionFailed(id: sessionID, message: "设备已断开")
         }
     }
