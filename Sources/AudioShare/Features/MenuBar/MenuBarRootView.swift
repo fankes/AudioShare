@@ -23,6 +23,7 @@ struct MenuBarRootView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .scrollIndicators(.hidden)
 
             Divider()
             self.footer
