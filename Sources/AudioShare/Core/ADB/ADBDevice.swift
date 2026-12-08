@@ -22,10 +22,10 @@ struct ADBDevice: Identifiable, Sendable, Equatable {
 
     var statusTitle: String {
         switch self.state {
-        case .device: "已连接"
-        case .unauthorized: "未授权，请在设备上允许 USB 调试"
-        case .offline: "离线"
-        case .other: "不可用"
+        case .device: L10n.string("Connected")
+        case .unauthorized: L10n.string("Unauthorized. Allow USB debugging on the device.")
+        case .offline: L10n.string("Offline")
+        case .other: L10n.string("Unavailable")
         }
     }
 

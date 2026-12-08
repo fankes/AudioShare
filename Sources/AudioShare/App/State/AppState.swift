@@ -15,8 +15,8 @@ final class AppState {
 
         var title: String {
             switch self {
-            case .devices: "设备"
-            case .settings: "设置"
+            case .devices: L10n.string("Devices")
+            case .settings: L10n.string("Settings")
             }
         }
     }
@@ -32,9 +32,9 @@ final class AppState {
 
         var title: String {
             switch self {
-            case .system: "跟随系统"
-            case .light: "浅色"
-            case .dark: "深色"
+            case .system: L10n.string("System")
+            case .light: L10n.string("Light")
+            case .dark: L10n.string("Dark")
             }
         }
     }
@@ -173,7 +173,7 @@ final class AppState {
             }
             do {
                 guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
-                    self.deviceError = "未找到 ADB，请在设置中选择"
+                    self.deviceError = L10n.string("ADB not found. Choose it in Settings.")
                     return
                 }
                 let devices = try await self.deviceLoader(ADBClient(executable: executable))
@@ -184,7 +184,7 @@ final class AppState {
             } catch {
                 guard self.listQueryVersion == version else { return }
                 Self.logger.error("刷新设备失败：\(error.localizedDescription, privacy: .private)")
-                self.deviceError = "刷新失败，请检查 ADB 连接"
+                self.deviceError = L10n.string("Refresh failed. Check the ADB connection.")
             }
         }
     }

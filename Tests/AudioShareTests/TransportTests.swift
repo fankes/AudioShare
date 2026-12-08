@@ -145,7 +145,7 @@ struct TransportTests {
         client.close()
 
         var iterator = failures.makeAsyncIterator()
-        #expect(await iterator.next() == "Android 接收端已断开")
+        #expect(await iterator.next() == L10n.string("The Android receiver disconnected"))
     }
 
     private func feedback(_ frames: UInt64) -> Data {
@@ -169,7 +169,7 @@ struct TransportTests {
             try await handshake
             Issue.record("错误 token 被接受")
         } catch {
-            #expect(error.localizedDescription.contains("身份校验"))
+            #expect(error.localizedDescription == L10n.string("Android receiver authentication failed"))
         }
     }
 
@@ -185,7 +185,8 @@ struct TransportTests {
             try await handshake
             Issue.record("提前断开没有失败")
         } catch {
-            #expect(error.localizedDescription.contains("断开") || error.localizedDescription.contains("响应"))
+            #expect(error.localizedDescription == L10n
+                .string("The Android receiver disconnected before initialization completed"))
         }
     }
 

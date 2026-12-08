@@ -9,7 +9,7 @@ struct AppStateTests {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         state.adbPath = "/missing/adb"
         state.sharingError = "连接意外断开，请重新连接"
-        state.sharingStatus = "已停止共享"
+        state.sharingStatus = L10n.string("Sharing stopped")
         state.deviceError = "旧错误"
 
         state.refreshDevices()
@@ -35,7 +35,7 @@ struct AppStateTests {
         state.refreshDevices()
         try await self.waitUntil { !state.isRefreshing }
 
-        #expect(state.deviceError == "刷新失败，请检查 ADB 连接")
+        #expect(state.deviceError == L10n.string("Refresh failed. Check the ADB connection."))
         #expect(state.sharingError == nil)
         await state.shutdown()
     }
@@ -47,7 +47,7 @@ struct AppStateTests {
 
         state.startSharing(with: ADBDevice(serial: "test-device", name: "Test", state: .device))
 
-        #expect(state.sharingError == "未找到 ADB，请在设置中选择 adb")
+        #expect(state.sharingError == L10n.string("ADB not found. Choose adb in Settings."))
         #expect(!state.isSharing)
     }
 
@@ -119,7 +119,8 @@ struct AppStateTests {
         try await self.waitUntil { !state.isSharing && !state.isRefreshing }
 
         #expect(state.devices.isEmpty)
-        #expect(state.sharingError == "设备不可用，请检查连接与 USB 调试授权")
+        #expect(state.sharingError == L10n
+            .string("Device unavailable. Check the connection and USB debugging authorization."))
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
         await state.shutdown()
     }
@@ -187,7 +188,7 @@ struct AppStateTests {
         try await self.waitUntil { !state.isRefreshing }
 
         #expect(!state.isManualRefreshing)
-        #expect(state.deviceError == "未找到 ADB，请在设置中选择")
+        #expect(state.deviceError == L10n.string("ADB not found. Choose it in Settings."))
         await state.shutdown()
     }
 

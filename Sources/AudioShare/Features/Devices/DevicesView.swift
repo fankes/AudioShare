@@ -5,7 +5,7 @@ struct DevicesView: View {
 
     var body: some View {
         let error = self.appState.sharingError ?? self.appState.deviceError
-        let status = self.appState.sharingStatus.isEmpty ? "Android 设备" : self.appState.sharingStatus
+        let status = self.appState.sharingStatus.isEmpty ? L10n.string("Android Devices") : self.appState.sharingStatus
 
         VStack(spacing: 10) {
             HStack {
@@ -19,8 +19,8 @@ struct DevicesView: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(self.appState.isManualRefreshing)
-                .help("刷新设备")
-                .accessibilityLabel("刷新设备")
+                .help(L10n.string("Refresh Devices"))
+                .accessibilityLabel(L10n.string("Refresh Devices"))
             }
             if self.appState.isManualRefreshing, self.appState.displayedDevices.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,8 +47,11 @@ struct DevicesView: View {
             Image(systemName: "iphone.and.arrow.forward")
                 .font(.system(size: 28))
                 .accessibilityHidden(true)
-            Text("暂无设备").font(.headline)
-            Text("连接 Android 并允许 USB 调试，或使用已连接的无线 ADB 设备。")
+            Text(L10n.string("No Devices")).font(.headline)
+            Text(L10n
+                .string(
+                    "Connect an Android device and allow USB debugging, or use an established wireless ADB connection.",
+                ))
                 .font(.caption)
                 .multilineTextAlignment(.center)
         }
@@ -70,12 +73,14 @@ struct DevicesView: View {
             }
             Spacer(minLength: 4)
             if self.appState.activeDeviceID == device.id {
-                Button(self.appState.isStreaming ? "停止" : "取消") { self.appState.stopSharing() }
-                    .disabled(self.appState.isStopping)
+                Button(self.appState.isStreaming ? L10n.string("Stop") : L10n.string("Cancel")) {
+                    self.appState.stopSharing()
+                }
+                .disabled(self.appState.isStopping)
             } else if self.appState.requestedDevice?.id == device.id {
-                Button("取消") { self.appState.cancelSharingRequest() }
+                Button(L10n.string("Cancel")) { self.appState.cancelSharingRequest() }
             } else {
-                Button("共享") { self.appState.startSharing(with: device) }
+                Button(L10n.string("Share")) { self.appState.startSharing(with: device) }
             }
         }
         .padding(10)

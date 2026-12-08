@@ -71,7 +71,7 @@ struct ProcessRunnerTests {
             )
             Issue.record("超时应抛出错误")
         } catch {
-            #expect(error.localizedDescription.contains("超时"))
+            #expect(error.localizedDescription == L10n.string("Process timed out. \(String())"))
         }
         #expect(start.duration(to: .now) < .seconds(3))
         let pid =
@@ -137,7 +137,12 @@ struct ProcessRunnerTests {
             )
             Issue.record("无效可执行路径应抛出错误")
         } catch {
-            #expect(error.localizedDescription.contains("无法启动进程"))
+            #expect(error is ProcessExecutionError)
+            let detail = "launch failure detail"
+            let localized = L10n.string("Could not start process: \(detail)")
+            let prefix = String(localized.dropLast(detail.count))
+            #expect(error.localizedDescription.hasPrefix(prefix))
+            #expect(error.localizedDescription.contains("audio-share-process"))
         }
     }
 

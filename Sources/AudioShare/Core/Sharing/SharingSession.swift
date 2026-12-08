@@ -50,7 +50,7 @@ final class SharingSession: SharingSessionProtocol {
 
     func start(onStage: (String) -> Void) async throws {
         guard let jar = Bundle.main.url(forResource: "receiver", withExtension: "jar") else {
-            throw SharingError("应用缺少 Android 接收端，请使用 Scripts/build.sh 重新构建")
+            throw SharingError(L10n.string("The Android receiver is missing. Rebuild using Scripts/build.sh."))
         }
         let failure: @Sendable (String) -> Void = { [weak self] message in
             Task { @MainActor [weak self] in
@@ -58,19 +58,19 @@ final class SharingSession: SharingSessionProtocol {
                 self.onFailure(message)
             }
         }
-        onStage("等待系统音频录制授权…")
+        onStage(L10n.string("Waiting for system audio recording permission…"))
         let capture = SystemAudioCapture(onFailure: failure)
         self.capture = capture
         let filter = try await capture.prepare()
         try Task.checkCancellation()
 
-        onStage("正在建立音频连接…")
+        onStage(L10n.string("Establishing audio connection…"))
         let transport = PCMTransport(onFailure: failure)
         self.transport = transport
         let port = try await transport.start()
         try Task.checkCancellation()
 
-        onStage("正在发送 Android 接收端…")
+        onStage(L10n.string("Sending Android receiver…"))
         self.remoteFileAttempted = true
         _ = try await self.adb.run(serial: self.device.serial, arguments: ["push", jar.path, self.remotePath])
         try Task.checkCancellation()
@@ -81,7 +81,7 @@ final class SharingSession: SharingSessionProtocol {
         )
         try Task.checkCancellation()
 
-        onStage("正在启动 Android 播放器…")
+        onStage(L10n.string("Starting Android player…"))
         let receiver = try self.adb.launchReceiver(
             serial: self.device.serial, remotePath: self.remotePath, socketName: self.socketName, token: self.token,
             playbackBufferMilliseconds: self.playbackBufferMilliseconds,
@@ -91,7 +91,7 @@ final class SharingSession: SharingSessionProtocol {
         try await transport.authenticate(token: self.token)
         try Task.checkCancellation()
         self.boostSchedulingIfEnabled(receiver)
-        onStage("正在启动系统音频采集…")
+        onStage(L10n.string("Starting system audio capture…"))
         try await capture.start(filter: filter, transport: transport)
         try Task.checkCancellation()
     }
@@ -122,7 +122,7 @@ final class SharingSession: SharingSessionProtocol {
                             arguments: ["shell", command],
                             timeout: 3,
                         )
-                    } catch { errors.append("结束接收端：\(error.localizedDescription)") }
+                    } catch { errors.append(L10n.string("Stop receiver: \(error.localizedDescription)")) }
                 }
                 await receiver.stop()
             }
@@ -135,14 +135,14 @@ final class SharingSession: SharingSessionProtocol {
                         serial: self.device.serial,
                         arguments: ["reverse", "--remove", "localabstract:\(self.socketName)"], timeout: 3,
                     )
-                } catch { errors.append("移除音频隧道：\(error.localizedDescription)") }
+                } catch { errors.append(L10n.string("Remove audio tunnel: \(error.localizedDescription)")) }
             }
             if self.remoteFileAttempted {
                 do {
                     _ = try await self.adb.run(
                         serial: self.device.serial, arguments: ["shell", "rm", "-f", self.remotePath], timeout: 3,
                     )
-                } catch { errors.append("移除接收端文件：\(error.localizedDescription)") }
+                } catch { errors.append(L10n.string("Remove receiver file: \(error.localizedDescription)")) }
             }
             return errors
         }
@@ -166,12 +166,12 @@ final class SharingSession: SharingSessionProtocol {
                 guard let self, !self.stopping else { return }
                 let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
                 logger.error("receiverExitStatus=\(result.status)")
-                self.onFailure("Android 播放器已退出")
+                self.onFailure(L10n.string("The Android player has exited"))
             } catch {
                 guard let self, !self.stopping else { return }
                 let logger = Logger(subsystem: "io.github.fankes.AudioShare", category: "Latency")
                 logger.error("receiverWaitFailureCode=\((error as NSError).code)")
-                self.onFailure("Android 播放器退出：\(error.localizedDescription)")
+                self.onFailure(L10n.string("Android player exited: \(error.localizedDescription)"))
             }
         }
     }

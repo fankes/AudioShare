@@ -29,9 +29,9 @@ struct ADBTests {
         #expect(devices[0].id == "USB123")
         #expect(devices[0].isAvailable)
         #expect(!devices[1].isAvailable)
-        #expect(devices[1].statusTitle.contains("未授权"))
+        #expect(devices[1].statusTitle == L10n.string("Unauthorized. Allow USB debugging on the device."))
         #expect(!devices[2].isAvailable)
-        #expect(devices[2].statusTitle == "离线")
+        #expect(devices[2].statusTitle == L10n.string("Offline"))
     }
 
     @Test func `explicit executable takes precedence and invalid does not fall back`() throws {

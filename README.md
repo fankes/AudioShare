@@ -1,114 +1,116 @@
 # AudioShare
 
-把 Mac 的系统声音传到 Android 手机上播放，支持 USB 和无线 ADB 连接。
+English | [简体中文](README-zh-CN.md)
 
-AudioShare 是一款原生 macOS 菜单栏应用，无需在手机上安装 App，也不需要 root。
+Stream your Mac's system audio to an Android phone for playback over USB or wireless ADB.
 
-## 功能特点
+AudioShare is a native macOS menu bar app. No app needs to be installed on the phone, and no root access is required.
 
-- **轻巧常驻**：点击菜单栏图标即可操作，不占 Dock 空间。
-- **自动发现设备**：自动刷新已连接的 USB 和无线 ADB 设备，支持一键切换。
-- **免装免 root**：手机端临时运行，停止共享后自动清理，不留残留。
-- **可调播放缓冲**：在低延迟和流畅度之间找到平衡，调整将在下一次共享时生效。
-- **外观适配**：支持浅色、深色以及跟随系统外观。
+## Features
 
-## 使用方法
+- **Lightweight and always available**: operate from the menu bar icon without occupying Dock space.
+- **Automatic device discovery**: automatically refresh connected USB and wireless ADB devices, with one-click switching.
+- **No install, no root**: the phone side runs temporarily and is cleaned up automatically after sharing stops, leaving no residue.
+- **Adjustable playback buffer**: strike a balance between low latency and smoothness; changes take effect on the next sharing session.
+- **Appearance support**: light, dark, and follow-system appearance.
 
-**准备条件**：macOS 15+、Android 6+，以及在 Mac 上安装好 ADB (Android SDK Platform-Tools)。应用会自动从 Homebrew 和 Android SDK 的常见路径查找 `adb`，也可以在设置中手动指定。
+## Usage
 
-1. 在 Android 手机上开启 **USB 调试** 并连接 Mac，在手机弹窗中允许调试。(如需无线使用，请先自行完成 ADB 无线配对与连接。)
-2. 打开 AudioShare，点击菜单栏的扬声器图标，等待或手动刷新设备列表。
-3. 点击目标设备旁的 **共享**。首次使用时，按提示在 macOS 的「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中勾选 AudioShare，然后重试。
-4. 在 Mac 上播放音频，声音就会从手机扬声器或耳机中传出。用完点击 **停止** 即可。
+**Prerequisites**: macOS 15+, Android 6+, and ADB (Android SDK Platform-Tools) installed on the Mac. The app automatically locates `adb` in common Homebrew and Android SDK paths, or you can specify it manually in settings.
 
-**使用说明**
+1. Enable **USB debugging** on the Android phone and connect it to the Mac, then allow debugging in the phone's prompt. (For wireless use, complete ADB wireless pairing and connection first.)
+2. Open AudioShare, click the speaker icon in the menu bar, and wait for or manually refresh the device list.
+3. Click **Share** next to the target device. On first use, follow the prompts to enable AudioShare in macOS "System Settings → Privacy & Security → Screen & System Audio Recording", then retry.
+4. Play audio on the Mac, and the sound will come out of the phone's speaker or headphones. Click **Stop** when done.
 
-- **隐私与音量**：仅传输系统音频，不会录屏，也不会调用麦克风。共享时 Mac 本机仍会正常出声；手机端走媒体音量，两端音量互不影响。
-- **设备切换**：同时只支持共享给一台设备，点击其他设备的「共享」会自动切换过去。
-- **当前限制**：暂不支持多设备同时播放、断线自动重连，以及应用内无线配对。
+**Notes**
 
-### 调整播放缓冲
+- **Privacy and volume**: only system audio is transmitted; there is no screen recording and the microphone is not used. While sharing, the Mac still plays sound normally; the phone uses media volume, and the two volumes do not affect each other.
+- **Device switching**: only one device can be shared to at a time; clicking "Share" on another device automatically switches to it.
+- **Current limitations**: simultaneous playback to multiple devices, automatic reconnection on disconnect, and in-app wireless pairing are not yet supported.
 
-在设置中可以调整 **播放缓冲** (40–500 ms，默认 160 ms)：
+### Adjusting the playback buffer
 
-- 声音卡顿或断续时，适当调大；
-- 想降低延迟时，可以调小 (连接不稳定时调太低容易卡顿)。
+In settings you can adjust the **playback buffer** (40–500 ms, default 160 ms):
 
-调整将在下一次共享时生效。需要注意的是，这里的数值只是手机端的播放缓冲，实际听感延迟还会受到连接方式和蓝牙耳机本身延迟的影响。
+- Increase it when audio stutters or cuts out;
+- Decrease it to lower latency (setting it too low on an unstable connection can cause stuttering).
 
-如果需要排查卡顿或延迟问题，可以在终端运行以下命令查看实时日志：
+Changes take effect on the next sharing session. Note that this value is only the phone-side playback buffer; perceived latency is also affected by the connection method and the Bluetooth headphone's own latency.
+
+To troubleshoot stuttering or latency issues, run the following command in a terminal to view real-time logs:
 
 ```bash
 log stream --style compact --predicate 'subsystem == "io.github.fankes.AudioShare" AND category == "Latency"'
 ```
 
-## 从源码构建
+## Building from source
 
-**环境要求**：macOS 15+、Swift 6.2+、Xcode (或 Command Line Tools)、JDK 21，以及 Android SDK (Platform 36 与 Build-Tools 36.0.0)。Java 和 Android SDK 仅在构建时需要，打包后的应用运行时不依赖它们。
+**Requirements**: macOS 15+, Swift 6.2+, Xcode (or Command Line Tools), JDK 21, and Android SDK (Platform 36 and Build-Tools 36.0.0). Java and the Android SDK are only needed at build time; the packaged app does not depend on them at runtime.
 
-1. **配置签名**：运行 `security find-identity -v -p codesigning` 查看本机开发证书，把选定证书的 SHA-1 指纹写入仓库根目录的 `.codesign-identity` 文件 (该文件不提交到 Git)，或通过 `CODESIGN_IDENTITY` 环境变量指定。
-2. **执行构建**：
+1. **Configure signing**: run `security find-identity -v -p codesigning` to list local development certificates, write the SHA-1 fingerprint of the chosen certificate to a `.codesign-identity` file in the repository root (this file is not committed to Git), or specify it via the `CODESIGN_IDENTITY` environment variable.
+2. **Build**:
 
 ```bash
-# 构建 Release 版本
+# Build the Release version
 ./Scripts/build.sh
 
-# 构建 Debug 版本
+# Build the Debug version
 ./Scripts/build.sh debug
 ```
 
-构建脚本会自动从 `ANDROID_HOME`、`ANDROID_SDK_ROOT` 或 `~/Library/Android/sdk` 查找 SDK，也可以通过 `ANDROID_API` 和 `ANDROID_BUILD_TOOLS` 覆盖默认版本。
+The build script automatically locates the SDK from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or `~/Library/Android/sdk`, and you can override the default versions via `ANDROID_API` and `ANDROID_BUILD_TOOLS`.
 
-构建完成后，打开 `dist/AudioShare.app` 即可使用。*(注：使用同一开发证书和运行路径重新构建，可避免每次都重新授予屏幕录制权限。)*
+Once built, open `dist/AudioShare.app` to use it. *(Note: rebuilding with the same development certificate and run path avoids having to re-grant screen recording permission each time.)*
 
-## 开发与测试
+## Development and testing
 
-项目使用 Swift Package Manager 管理，无第三方 Swift 依赖。
+The project uses Swift Package Manager with no third-party Swift dependencies.
 
 ```bash
-# 编译与测试
+# Build and test
 swift build
 swift test
 ./Scripts/test_receiver.sh
 
-# 代码检查 (需安装 SwiftFormat、SwiftLint 和 ShellCheck)
-swiftformat --lint Package.swift Sources
+# Lint (requires SwiftFormat, SwiftLint, and ShellCheck)
+swiftformat Package.swift Sources Tests --lint
 swiftlint lint --strict
 shellcheck Scripts/*.sh
 ```
 
-**真机集成测试 (可选)**：先运行 `./Scripts/build_receiver.sh` 生成接收端 JAR，再配置环境变量运行：
+**Device integration tests (optional)**: first run `./Scripts/build_receiver.sh` to generate the receiver JAR, then configure environment variables and run:
 
 ```bash
-AUDIOSHARE_TEST_DEVICE=<ADB设备序列号> \
-AUDIOSHARE_RECEIVER_JAR=<生成的JAR绝对路径> \
+AUDIOSHARE_TEST_DEVICE=<ADB_DEVICE_SERIAL> \
+AUDIOSHARE_RECEIVER_JAR=<ABSOLUTE_PATH_TO_GENERATED_JAR> \
 swift test --filter ReceiverIntegrationTests
 ```
 
-### 目录结构
+### Directory structure
 
 ```text
 AudioShare/
-├── Package.swift               SwiftPM 构建配置
+├── Package.swift               SwiftPM build configuration
 ├── Sources/AudioShare/
-│   ├── App/                    应用生命周期、状态与菜单栏控制
-│   ├── Core/                   ADB、系统音频、传输与共享会话
+│   ├── App/                    App lifecycle, state, and menu bar control
+│   ├── Core/                   ADB, system audio, transport, and sharing sessions
 │   └── Features/
-│       ├── MenuBar/            弹出面板
-│       ├── Devices/            设备页面
-│       └── Settings/           设置页面
-├── AndroidReceiver/            独立 Java 音频接收端与协议测试
-├── Tests/                      Swift 行为测试
-├── Resources/                  应用配置
-└── Scripts/                    构建与打包脚本
+│       ├── MenuBar/            Popover panel
+│       ├── Devices/            Devices page
+│       └── Settings/           Settings page
+├── AndroidReceiver/            Standalone Java audio receiver and protocol tests
+├── Tests/                      Swift behavior tests
+├── Resources/                  App configuration
+└── Scripts/                    Build and packaging scripts
 ```
 
-## 致谢
+## Acknowledgements
 
-本项目源自 [ysbing/AudioShare](https://github.com/ysbing/AudioShare)，原项目版权归原作者及贡献者所有。
+This project originates from [ysbing/AudioShare](https://github.com/ysbing/AudioShare); the original project's copyright belongs to its author and contributors.
 
-原生工程结构与菜单栏交互参考了 [MihomoBar](https://github.com/ariakeumi/MihomoBar)。
+The native project structure and menu bar interaction were inspired by [MihomoBar](https://github.com/ariakeumi/MihomoBar).
 
-## 许可证
+## License
 
-本项目采用 [LGPL-3.0-or-later](LICENSE) 许可证，配套 GPLv3 文本见 [COPYING](COPYING)。第三方组件保留各自原有许可证。
+This project is licensed under [LGPL-3.0-or-later](LICENSE), with the accompanying GPLv3 text in [COPYING](COPYING). Third-party components retain their respective licenses.

@@ -70,7 +70,8 @@ final class PCMTransport: @unchecked Sendable {
                                     self.startWaiter = nil
                                     waiter.resume(returning: port.rawValue)
                                 }
-                            case let .failed(error): self.fail("音频监听失败：\(error.localizedDescription)")
+                            case let .failed(error): self
+                                .fail(L10n.string("Audio listener failed: \(error.localizedDescription)"))
                             default: break
                             }
                         }
@@ -80,10 +81,10 @@ final class PCMTransport: @unchecked Sendable {
                         listener.start(queue: self.queue)
                         self.queue.asyncAfter(deadline: .now() + 10) { [weak self] in
                             guard let self, self.startWaiter != nil else { return }
-                            self.fail("创建音频监听超时")
+                            self.fail(L10n.string("Timed out creating the audio listener"))
                         }
                     } catch {
-                        self.fail("无法创建音频监听：\(error.localizedDescription)")
+                        self.fail(L10n.string("Could not create audio listener: \(error.localizedDescription)"))
                     }
                 }
             }
@@ -105,7 +106,7 @@ final class PCMTransport: @unchecked Sendable {
                     self.beginHandshakeIfReady()
                     self.queue.asyncAfter(deadline: .now() + 15) { [weak self] in
                         guard let self, self.handshakeWaiter != nil else { return }
-                        self.fail("Android 接收端连接超时，请检查 ADB 连接")
+                        self.fail(L10n.string("Android receiver connection timed out. Check the ADB connection."))
                     }
                 }
             }
@@ -133,7 +134,11 @@ final class PCMTransport: @unchecked Sendable {
         }
         if result < 0 {
             self.queue.async {
-                self.fail("音频数据包含不完整的采样帧", reason: 1, incomingBytes: data.count)
+                self.fail(
+                    L10n.string("Audio data contains an incomplete sample frame"),
+                    reason: 1,
+                    incomingBytes: data.count,
+                )
             }
         } else if result > 0 {
             self.queue.async { self.pump() }
@@ -168,7 +173,8 @@ final class PCMTransport: @unchecked Sendable {
             guard let self else { return }
             switch state {
             case .ready: self.beginHandshakeIfReady()
-            case let .failed(error): self.fail("音频连接中断：\(error.localizedDescription)")
+            case let .failed(error): self
+                .fail(L10n.string("Audio connection interrupted: \(error.localizedDescription)"))
             default: break
             }
         }
@@ -184,19 +190,19 @@ final class PCMTransport: @unchecked Sendable {
         self.receiveExactly(token.count) { [weak self] data in
             guard let self else { return }
             guard data == token else {
-                self.fail("Android 接收端身份校验失败")
+                self.fail(L10n.string("Android receiver authentication failed"))
                 return
             }
             connection.send(content: AudioProtocol.header, completion: .contentProcessed { [weak self] error in
                 guard let self, !self.isClosed else { return }
                 if let error {
-                    self.fail("发送音频格式失败：\(error.localizedDescription)")
+                    self.fail(L10n.string("Could not send audio format: \(error.localizedDescription)"))
                     return
                 }
                 self.receiveExactly(AudioProtocol.ready.count) { [weak self] reply in
                     guard let self else { return }
                     guard reply == AudioProtocol.ready else {
-                        self.fail("Android 接收端未能初始化播放器")
+                        self.fail(L10n.string("The Android receiver could not initialize the player"))
                         return
                     }
                     self.ready = true
@@ -215,13 +221,13 @@ final class PCMTransport: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] data, _, done, error in
             guard let self, !self.isClosed else { return }
             if let error {
-                self.fail("读取接收端响应失败：\(error.localizedDescription)")
+                self.fail(L10n.string("Could not read receiver response: \(error.localizedDescription)"))
             } else if let data, data.count == count {
                 completion(data)
             } else if done {
-                self.fail("Android 接收端提前断开连接")
+                self.fail(L10n.string("The Android receiver disconnected before initialization completed"))
             } else {
-                self.fail("Android 接收端响应不完整")
+                self.fail(L10n.string("The Android receiver response is incomplete"))
             }
         }
     }
@@ -234,9 +240,9 @@ private extension PCMTransport {
             .receive(minimumIncompleteLength: 1, maximumLength: remaining) { [weak self] data, _, done, error in
                 guard let self, !self.isClosed else { return }
                 if let error {
-                    self.fail("音频连接中断：\(error.localizedDescription)", reason: 3)
+                    self.fail(L10n.string("Audio connection interrupted: \(error.localizedDescription)"), reason: 3)
                 } else if done {
-                    self.fail("Android 接收端已断开", reason: 4)
+                    self.fail(L10n.string("The Android receiver disconnected"), reason: 4)
                 } else {
                     if let data {
                         self.diagnosticBytes.append(data)
@@ -293,7 +299,7 @@ private extension PCMTransport {
             self.sending = false
             self.diagnostics.recordSend(milliseconds: (ProcessInfo.processInfo.systemUptime - sentAt) * 1000)
             if let error {
-                self.fail("发送音频失败：\(error.localizedDescription)")
+                self.fail(L10n.string("Could not send audio: \(error.localizedDescription)"))
             } else {
                 self.pump()
             }

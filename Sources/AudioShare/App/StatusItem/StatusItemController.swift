@@ -26,7 +26,7 @@ final class StatusItemController: NSObject {
                 accessibilityDescription: "AudioShare",
             )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 17, weight: .regular))
             button.image?.isTemplate = true
-            button.toolTip = "AudioShare · macOS 音频共享"
+            button.toolTip = L10n.string("AudioShare · macOS Audio Sharing")
             button.target = self
             button.action = #selector(self.togglePopover)
         }

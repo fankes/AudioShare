@@ -16,7 +16,8 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
     func prepare() async throws -> SCContentFilter {
         do {
             let content: SCShareableContent = try await withDeadline(
-                seconds: 60, message: "等待系统音频录制授权超时，请重试",
+                seconds: 60,
+                message: L10n.string("Timed out waiting for system audio recording permission. Try again."),
             ) { complete in
                 SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
                     if let error {
@@ -24,13 +25,13 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
                     } else if let content {
                         complete(.success(content))
                     } else {
-                        complete(.failure(SharingError("无法取得系统音频采集源")))
+                        complete(.failure(SharingError(L10n.string("Could not obtain a system audio capture source"))))
                     }
                 }
             }
             try Task.checkCancellation()
             guard let display = content.displays.first else {
-                throw SharingError("没有可用的显示器，无法采集系统音频")
+                throw SharingError(L10n.string("No display is available for system audio capture"))
             }
             return SCContentFilter(display: display, excludingWindows: [])
         } catch {
@@ -54,7 +55,10 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
         self.output = output
         self.stream = stream
         do {
-            let _: Bool = try await withDeadline(seconds: 15, message: "启动系统音频采集超时") { [self] complete in
+            let _: Bool = try await withDeadline(
+                seconds: 15,
+                message: L10n.string("Timed out starting system audio capture"),
+            ) { [self] complete in
                 stream.startCapture { error in
                     if let error {
                         complete(.failure(error))
@@ -82,7 +86,10 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
         self.output = nil
         if let stream {
             let cleanup = Task { @MainActor in
-                let _: Bool? = try? await withDeadline(seconds: 3, message: "停止音频采集超时") { complete in
+                let _: Bool? = try? await withDeadline(
+                    seconds: 3,
+                    message: L10n.string("Timed out stopping audio capture"),
+                ) { complete in
                     stream.stopCapture { error in
                         if let error {
                             complete(.failure(error))
@@ -106,12 +113,13 @@ final class SystemAudioCapture: NSObject, SCStreamDelegate {
         let isScreenCaptureError = nsError.domain == SCStreamErrorDomain ? 1 : 0
         logger.error("captureFailureCode=\(nsError.code) screenCaptureError=\(isScreenCaptureError)")
         if nsError.domain == SCStreamErrorDomain, nsError.code == -3801 {
-            return SharingError("请在系统设置的“屏幕与系统音频录制”中允许 AudioShare，随后重试")
+            return SharingError(L10n
+                .string("Allow AudioShare under Screen & System Audio Recording in System Settings, then try again."))
         }
         if error is CancellationError || error is SharingError {
             return error
         }
-        return SharingError("系统音频采集失败：\(error.localizedDescription)")
+        return SharingError(L10n.string("System audio capture failed: \(error.localizedDescription)"))
     }
 }
 

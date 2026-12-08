@@ -14,7 +14,7 @@ struct PageTabControl: NSViewRepresentable {
         control.segmentStyle = .rounded
         control.segmentDistribution = .fillEqually
         control.controlSize = .small
-        control.setAccessibilityLabel("页面")
+        control.setAccessibilityLabel(L10n.string("Pages"))
         control.setAccessibilityIdentifier("pagePicker")
         return control
     }

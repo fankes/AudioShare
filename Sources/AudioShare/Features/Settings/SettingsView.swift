@@ -17,20 +17,20 @@ struct SettingsView: View {
                             Text(appearance.title).tag(appearance)
                         }
                     } label: {
-                        Label("外观", systemImage: "circle.lefthalf.filled")
+                        Label(L10n.string("Appearance"), systemImage: "circle.lefthalf.filled")
                     }
                     .accessibilityIdentifier("appearancePicker")
                     .padding(8)
                 }
 
-                GroupBox("播放缓冲") {
+                GroupBox(L10n.string("Playback Buffer")) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("\(Int(displayedBuffer)) ms")
                                 .monospacedDigit()
                             Spacer()
                             if self.appState.playbackBufferMilliseconds != PlaybackBuffer.defaultMilliseconds {
-                                Button("恢复默认") { self.appState.restorePlaybackBuffer() }
+                                Button(L10n.string("Restore Default")) { self.appState.restorePlaybackBuffer() }
                                     .buttonStyle(.link)
                                     .accessibilityIdentifier("restorePlaybackBufferButton")
                             }
@@ -57,10 +57,10 @@ struct SettingsView: View {
                                 }
                             },
                         )
-                        .accessibilityLabel("播放缓冲毫秒")
+                        .accessibilityLabel(L10n.string("Playback buffer in milliseconds"))
                         .accessibilityIdentifier("playbackBufferSlider")
                         if self.appState.hasPendingPlaybackBufferChange {
-                            Text("调整将在下一次共享时生效。")
+                            Text(L10n.string("Changes take effect the next time you share."))
                                 .foregroundStyle(.red)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("pendingPlaybackBufferNotice")
@@ -70,14 +70,22 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
-                GroupBox("高级选项") {
+                GroupBox(L10n.string("Advanced")) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle("提升调度优先级 (需 Root)", isOn: $appState.boostSchedulingPriority)
-                            .toggleStyle(.checkbox)
-                            .accessibilityIdentifier("boostSchedulingPriorityToggle")
-                        Text("尝试将 Android 接收端加入 CPU 高优先级调度组，不改变绑核范围（可能和已安装的第三方调度不兼容）。失败时静默使用普通模式，调整将在下一次共享时生效。")
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Toggle(
+                            L10n.string("Boost Scheduling Priority (Root Required)"),
+                            isOn: $appState.boostSchedulingPriority,
+                        )
+                        .toggleStyle(.checkbox)
+                        .accessibilityIdentifier("boostSchedulingPriorityToggle")
+                        Text(L10n.string("""
+                        Attempts to move the Android receiver into a high-priority CPU scheduling group \
+                        without changing CPU affinity (may be incompatible with installed third-party schedulers). \
+                        Silently falls back to normal mode on failure. \
+                        Changes take effect the next time you share.
+                        """))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .font(.caption)
                     .padding(4)
@@ -85,19 +93,19 @@ struct SettingsView: View {
 
                 GroupBox("ADB") {
                     HStack {
-                        Text(self.appState.resolvedADBPath ?? "未找到 adb")
+                        Text(self.appState.resolvedADBPath ?? L10n.string("adb not found"))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(self.appState.resolvedADBPath ?? self.appState.adbPath)
                         Spacer(minLength: 4)
-                        Button("选择…") { self.chooseADB() }
+                        Button(L10n.string("Choose…")) { self.chooseADB() }
                             .disabled(self.appState.isSharing)
                     }
                     .font(.caption)
                     .padding(4)
                 }
 
-                Button("屏幕与系统音频录制权限…") {
+                Button(L10n.string("Screen & System Audio Recording Permission…")) {
                     let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
                     if let url = URL(string: address) {
                         NSWorkspace.shared.open(url)
@@ -106,10 +114,10 @@ struct SettingsView: View {
                 .font(.caption)
                 .buttonStyle(.link)
 
-                GroupBox("关于") {
+                GroupBox(L10n.string("About")) {
                     VStack(alignment: .leading, spacing: 8) {
-                        LabeledContent("版本", value: "0.1.0")
-                        LabeledContent("许可证", value: "LGPL-3.0-or-later")
+                        LabeledContent(L10n.string("Version"), value: "0.1.0")
+                        LabeledContent(L10n.string("License"), value: "LGPL-3.0-or-later")
                     }
                     .font(.caption)
                     .padding(8)
@@ -122,7 +130,7 @@ struct SettingsView: View {
 
     private func chooseADB() {
         let panel = NSOpenPanel()
-        panel.title = "选择 adb 可执行文件"
+        panel.title = L10n.string("Choose the adb executable")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.begin { response in

@@ -107,7 +107,7 @@ private final class ProcessBridge: @unchecked Sendable {
             }
         } catch {
             self.process.terminationHandler = nil
-            throw ProcessExecutionError(message: "无法启动进程：\(error.localizedDescription)")
+            throw ProcessExecutionError(message: L10n.string("Could not start process: \(error.localizedDescription)"))
         }
     }
 
@@ -228,9 +228,10 @@ private final class ProcessBridge: @unchecked Sendable {
             case .cancelled:
                 .failure(CancellationError())
             case .timedOut:
-                .failure(ProcessExecutionError(message: "进程执行超时。\(output.stderr)"))
+                .failure(ProcessExecutionError(message: L10n.string("Process timed out. \(output.stderr)")))
             case nil where output.status != 0:
-                .failure(ProcessExecutionError(message: "进程退出（状态 \(output.status)）：\(output.stderr)"))
+                .failure(ProcessExecutionError(message: L10n
+                        .string("Process exited (status \(output.status)): \(output.stderr)")))
             case nil:
                 .success(output)
             }

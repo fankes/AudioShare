@@ -13,7 +13,7 @@ extension AppState {
         self.clearSharingRequest()
         self.sharingError = nil
         guard let executable = ADBClient.resolveExecutable(configuredPath: self.adbPath) else {
-            self.sharingError = "未找到 ADB，请在设置中选择 adb"
+            self.sharingError = L10n.string("ADB not found. Choose adb in Settings.")
             return
         }
         self.request = SharingRequest(device: device, adb: ADBClient(executable: executable))
@@ -24,7 +24,7 @@ extension AppState {
     func cancelSharingRequest() {
         self.clearSharingRequest()
         if self.session == nil, !self.isStopping {
-            self.sharingStatus = "已停止共享"
+            self.sharingStatus = L10n.string("Sharing stopped")
         }
         self.wakeTransition()
     }
@@ -34,7 +34,7 @@ extension AppState {
         self.stoppedByUser = true
         self.sharingError = nil
         if self.session == nil, !self.isStopping {
-            self.sharingStatus = "已停止共享"
+            self.sharingStatus = L10n.string("Sharing stopped")
         }
         self.stopRequested = true
         self.startupTask?.cancel()
@@ -100,7 +100,8 @@ extension AppState {
                 version: version,
             ) else { return nil }
             guard let device = devices.first(where: { $0.id == request.device.id && $0.isAvailable }) else {
-                self.sharingError = "设备不可用，请检查连接与 USB 调试授权"
+                self.sharingError = L10n
+                    .string("Device unavailable. Check the connection and USB debugging authorization.")
                 self.clearSharingRequest()
                 return nil
             }
@@ -108,7 +109,7 @@ extension AppState {
         } catch {
             guard self.request?.id == request.id, !task.isCancelled, !self.shuttingDown else { return nil }
             Self.logger.error("检查设备失败：\(error.localizedDescription, privacy: .private)")
-            self.sharingError = "检查设备失败，请检查 ADB 连接"
+            self.sharingError = L10n.string("Device check failed. Check the ADB connection.")
             self.clearSharingRequest()
             return nil
         }
@@ -130,7 +131,7 @@ extension AppState {
         self.listQueryVersion += 1
         self.activeDeviceID = device.id
         self.isStreaming = false
-        self.sharingStatus = "正在连接…"
+        self.sharingStatus = L10n.string("Connecting…")
         self.startupTask = Task {
             defer {
                 self.startupTask = nil
@@ -144,11 +145,11 @@ extension AppState {
                 try Task.checkCancellation()
                 guard self.session?.id == session.id, !self.isStopping else { return }
                 self.isStreaming = true
-                self.sharingStatus = "正在共享系统音频"
+                self.sharingStatus = L10n.string("Sharing system audio")
             } catch {
                 guard self.session?.id == session.id, !Task.isCancelled, !self.isStopping else { return }
                 Self.logger.error("启动共享失败：\(error.localizedDescription, privacy: .private)")
-                self.sharingError = "共享失败，请检查连接与录制权限"
+                self.sharingError = L10n.string("Sharing failed. Check the connection and recording permission.")
                 self.stopRequested = true
                 self.refreshDevices(source: .connectionFailure)
             }
@@ -160,7 +161,8 @@ extension AppState {
             return
         }
         Self.logger.error("共享异常：\(message, privacy: .private)")
-        self.sharingError = self.isStreaming ? "连接丢失，请重新连接" : "连接失败，请重试"
+        self.sharingError = self.isStreaming ? L10n.string("Connection lost. Reconnect to continue.") : L10n
+            .string("Connection failed. Try again.")
         self.stopRequested = true
         self.startupTask?.cancel()
         self.checkTask?.cancel()
@@ -173,7 +175,7 @@ extension AppState {
         let switchingDevice = self.request != nil
         self.listQueryVersion += 1
         self.isStopping = true
-        self.sharingStatus = "正在停止…"
+        self.sharingStatus = L10n.string("Stopping…")
         self.startupTask?.cancel()
         await self.startupTask?.value
         let errors = await session.stop()
@@ -185,13 +187,13 @@ extension AppState {
         self.activeDeviceID = nil
         self.isStopping = false
         self.isStreaming = false
-        self.sharingStatus = self.stoppedByUser ? "已停止共享" : ""
+        self.sharingStatus = self.stoppedByUser ? L10n.string("Sharing stopped") : ""
         if !errors.isEmpty {
             self.clearSharingRequest()
             if self.stoppedByUser {
-                self.sharingError = "停止共享失败，请检查设备连接后重试"
+                self.sharingError = L10n.string("Could not stop sharing. Check the device connection and try again.")
             } else if switchingDevice, self.sharingError == nil {
-                self.sharingError = "切换设备失败，请检查设备连接后重试"
+                self.sharingError = L10n.string("Could not switch devices. Check the connection and try again.")
             }
         }
     }

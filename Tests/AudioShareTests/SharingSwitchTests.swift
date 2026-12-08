@@ -179,7 +179,8 @@ struct SharingSwitchTests {
         #expect(fixture.state.activeDeviceID == "first")
         #expect(fixture.state.isStreaming)
         #expect(fixture.log == ["check", "start first", "check"])
-        #expect(fixture.state.sharingError == "设备不可用，请检查连接与 USB 调试授权")
+        #expect(fixture.state.sharingError == L10n
+            .string("Device unavailable. Check the connection and USB debugging authorization."))
         await fixture.state.shutdown()
     }
 
@@ -194,7 +195,7 @@ struct SharingSwitchTests {
 
         #expect(fixture.state.activeDeviceID == "first")
         #expect(fixture.state.isStreaming)
-        #expect(fixture.state.sharingError == "检查设备失败，请检查 ADB 连接")
+        #expect(fixture.state.sharingError == L10n.string("Device check failed. Check the ADB connection."))
         await fixture.state.shutdown()
     }
 
@@ -231,7 +232,8 @@ struct SharingSwitchTests {
         #expect(fixture.state.activeDeviceID == nil)
         #expect(!fixture.state.isStreaming)
         #expect(fixture.state.requestedDevice == nil)
-        #expect(fixture.state.sharingError == "切换设备失败，请检查设备连接后重试")
+        #expect(fixture.state.sharingError == L10n
+            .string("Could not switch devices. Check the connection and try again."))
         await fixture.state.shutdown()
     }
 
@@ -244,7 +246,7 @@ struct SharingSwitchTests {
         fixture.sessions[0].onFailure("private connection diagnostics")
         try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
 
-        #expect(fixture.state.sharingError == "连接丢失，请重新连接")
+        #expect(fixture.state.sharingError == L10n.string("Connection lost. Reconnect to continue."))
         #expect(fixture.state.sharingStatus.isEmpty)
         await fixture.state.shutdown()
     }
@@ -282,8 +284,9 @@ struct SharingSwitchTests {
         cleanup.open()
         try await self.waitUntil { !fixture.state.isSharing }
 
-        #expect(fixture.state.sharingError == "停止共享失败，请检查设备连接后重试")
-        #expect(fixture.state.sharingStatus == "已停止共享")
+        #expect(fixture.state.sharingError == L10n
+            .string("Could not stop sharing. Check the device connection and try again."))
+        #expect(fixture.state.sharingStatus == L10n.string("Sharing stopped"))
         #expect(fixture.sessions.count == 1)
         await fixture.state.shutdown()
     }
@@ -301,7 +304,8 @@ struct SharingSwitchTests {
         startup.open()
         try await self.waitUntil { !fixture.state.isSharing && !fixture.state.isRefreshing }
 
-        #expect(fixture.state.sharingError == "共享失败，请检查连接与录制权限")
+        #expect(fixture.state.sharingError == L10n
+            .string("Sharing failed. Check the connection and recording permission."))
         #expect(fixture.state.sharingStatus.isEmpty)
         await fixture.state.shutdown()
     }
@@ -318,7 +322,8 @@ struct SharingSwitchTests {
         #expect(fixture.sessions.map(\.device.id) == ["first", "second"])
         #expect(fixture.log.contains("stopped second"))
         #expect(fixture.log.filter { $0 == "check" }.count == 3)
-        #expect(fixture.state.sharingError == "共享失败，请检查连接与录制权限")
+        #expect(fixture.state.sharingError == L10n
+            .string("Sharing failed. Check the connection and recording permission."))
         #expect(fixture.state.sharingStatus.isEmpty)
         #expect(fixture.state.page == .devices)
         await fixture.state.shutdown()
@@ -395,7 +400,7 @@ struct SharingSwitchTests {
 
         #expect(fixture.state.activeDeviceID == "second")
         #expect(fixture.state.isStreaming)
-        #expect(fixture.state.sharingStatus == "正在共享系统音频")
+        #expect(fixture.state.sharingStatus == L10n.string("Sharing system audio"))
         #expect(fixture.state.sharingError == nil)
         await fixture.state.shutdown()
     }
@@ -440,7 +445,7 @@ struct SharingSwitchTests {
         try await self.waitUntil { !fixture.state.isSharing }
 
         #expect(fixture.sessions.count == 1)
-        #expect(fixture.state.sharingStatus == "已停止共享")
+        #expect(fixture.state.sharingStatus == L10n.string("Sharing stopped"))
         #expect(fixture.state.sharingError == nil)
         await fixture.state.shutdown()
     }
@@ -520,7 +525,8 @@ struct SharingSwitchTests {
         #expect(fixture.state.isStreaming)
         #expect(fixture.state.devices == [fixture.first])
         #expect(fixture.log == ["check", "start first", "check", "check", "check"])
-        #expect(fixture.state.sharingError == "设备不可用，请检查连接与 USB 调试授权")
+        #expect(fixture.state.sharingError == L10n
+            .string("Device unavailable. Check the connection and USB debugging authorization."))
         await fixture.state.shutdown()
     }
 
@@ -589,13 +595,13 @@ struct SharingSwitchTests {
         try await self.waitUntil { fixture.state.isStopping }
         startup.open()
         try await self.waitUntil { cleanup.isWaiting }
-        #expect(fixture.state.sharingStatus == "正在停止…")
+        #expect(fixture.state.sharingStatus == L10n.string("Stopping…"))
         #expect(!fixture.state.isStreaming)
         cleanup.open()
         try await self.waitUntil { !fixture.state.isSharing }
 
         #expect(fixture.sessions[0].startupWasCancelled)
-        #expect(fixture.state.sharingStatus == "已停止共享")
+        #expect(fixture.state.sharingStatus == L10n.string("Sharing stopped"))
         #expect(fixture.state.sharingError == nil)
         await fixture.state.shutdown()
     }
@@ -618,7 +624,8 @@ struct SharingSwitchTests {
         #expect(!fixture.sessions[0].startupWasCancelled)
         #expect(fixture.state.activeDeviceID == "first")
         #expect(fixture.sessions.count == 1)
-        #expect(fixture.state.sharingError == "设备不可用，请检查连接与 USB 调试授权")
+        #expect(fixture.state.sharingError == L10n
+            .string("Device unavailable. Check the connection and USB debugging authorization."))
         await fixture.state.shutdown()
     }
 

@@ -43,7 +43,7 @@ struct MenuBarRootView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("AudioShare")
                     .font(.headline)
-                Text("将 Mac 的声音带到 Android")
+                Text(L10n.string("Bring Mac audio to Android"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -74,9 +74,9 @@ struct MenuBarRootView: View {
             }
             .buttonStyle(.borderless)
             .onHover { self.isQuitHovered = $0 }
-            .help("退出")
+            .help(L10n.string("Quit"))
             .keyboardShortcut("q")
-            .accessibilityLabel("退出")
+            .accessibilityLabel(L10n.string("Quit"))
             .accessibilityIdentifier("quitButton")
         }
     }
